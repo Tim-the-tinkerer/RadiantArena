@@ -1,0 +1,193 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no" />
+  <title>Radiant Arena</title>
+  <link rel="stylesheet" href="css/style.css" />
+</head>
+<body>
+  <div id="game-root">
+    <canvas id="view" tabindex="0"></canvas>
+
+    <div id="crosshair">
+      <span class="ch-h"></span>
+      <span class="ch-v"></span>
+      <span class="ch-dot"></span>
+    </div>
+
+    <div id="hitmarker" aria-hidden="true"><span></span><span></span><span></span><span></span></div>
+    <div id="dmg-layer"></div>
+    <div id="hurt-vignette"></div>
+    <div id="hurt-flash"></div>
+    <div id="damage-dir" aria-hidden="true">
+      <i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i>
+    </div>
+    <div id="hit-callout"></div>
+    <div id="death-dim"></div>
+    <div id="death-card" class="hidden">
+      <div class="eyebrow" id="death-kicker">YOU DIED</div>
+      <h2 id="death-who">THE ARENA</h2>
+      <p id="death-how">BLAST</p>
+      <div id="death-bar"><span></span></div>
+      <div id="death-wait">RESPAWNING</div>
+    </div>
+    <div id="pickup-flash"></div>
+
+    <div id="hud" class="hidden">
+      <div id="killfeed"></div>
+      <div id="center-msg"></div>
+      <div id="spree-msg"></div>
+
+      <div id="leader-mini"></div>
+
+      <div id="hud-bottom">
+        <div id="hud-health">
+          <div class="hud-label">HEALTH</div>
+          <div id="health-num">100</div>
+          <div id="armor-row"><span class="hud-label">ARMOR</span> <span id="armor-num">0</span></div>
+        </div>
+        <div id="weapon-bar"></div>
+        <div id="hud-ammo">
+          <div class="hud-label" id="weapon-name">ENFORCER</div>
+          <div id="ammo-num">50</div>
+          <div id="ammo-alt"></div>
+        </div>
+      </div>
+
+      <div id="match-meta">
+        <div id="clock">10:00</div>
+        <div id="frag-goal">FRAGS 0 / 20</div>
+        <div id="menu-hint">ESC / P · MENU</div>
+      </div>
+    </div>
+
+    <div id="scoreboard" class="hidden">
+      <div class="sb-title" id="sb-title">FRAG TABLE</div>
+      <div id="sb-rows"></div>
+    </div>
+
+    <div id="pause" class="hidden">
+      <div class="pause-card">
+        <div class="eyebrow">MATCH PAUSED</div>
+        <h2>PAUSED</h2>
+        <p>Esc or P resume · M returns to menu</p>
+        <button id="btn-resume" type="button">RESUME MATCH</button>
+        <button id="btn-forfeit" type="button" class="ghost">MAIN MENU</button>
+        <button id="btn-quit" type="button" class="ghost danger">QUIT GAME</button>
+      </div>
+    </div>
+
+    <div id="results" class="hidden">
+      <div class="pause-card">
+        <div class="eyebrow">MATCH COMPLETE</div>
+        <h2 id="results-title">YOU WIN</h2>
+        <div id="results-table"></div>
+        <button id="btn-again" type="button">RETURN TO LOBBY</button>
+      </div>
+    </div>
+
+    <div id="menu">
+      <div class="menu-panel">
+        <div class="eyebrow">PROTOCOL 99</div>
+        <h1>RADIANT<br/>ARENA</h1>
+        <p class="tagline">Colored light. Fast guns. No camping.</p>
+
+        <label class="field">
+          <span>MAP</span>
+          <div class="seg" id="map-seg">
+            <button type="button" data-map="foundry" class="on">FOUNDRY</button>
+            <button type="button" data-map="aether">AETHER</button>
+            <button type="button" data-map="warehouse">WAREHOUSE</button>
+            <button type="button" data-map="carrier">CARRIER</button>
+          </div>
+        </label>
+
+        <label class="field">
+          <span>MODE <em id="mode-label">FRAGS</em></span>
+          <div class="seg" id="mode-seg">
+            <button type="button" data-mode="dm" class="on">DEATHMATCH</button>
+            <button type="button" data-mode="ctf">CAPTURE</button>
+          </div>
+        </label>
+
+        <label class="field">
+          <span>BOTS <em id="bot-count-label">5</em></span>
+          <input id="bot-count" type="range" min="1" max="7" value="5" />
+        </label>
+
+        <label class="field">
+          <span>SKILL</span>
+          <div class="seg" id="skill-seg">
+            <button type="button" data-skill="novice">NOVICE</button>
+            <button type="button" data-skill="skilled" class="on">SKILLED</button>
+            <button type="button" data-skill="insane">INSANE</button>
+          </div>
+        </label>
+
+        <label class="field">
+          <span id="limit-label">FRAG LIMIT</span>
+          <div class="seg" id="frag-seg">
+            <button type="button" data-frags="10">10</button>
+            <button type="button" data-frags="20" class="on">20</button>
+            <button type="button" data-frags="30">30</button>
+          </div>
+          <div class="seg off" id="cap-seg">
+            <button type="button" data-caps="3">3</button>
+            <button type="button" data-caps="5" class="on">5</button>
+            <button type="button" data-caps="8">8</button>
+          </div>
+        </label>
+
+        <label class="field">
+          <span>MUTATOR <em id="mut-label">OFF</em></span>
+          <div class="seg" id="mut-seg">
+            <button type="button" data-mut="off" class="on">OFF</button>
+            <button type="button" data-mut="instagib">INSTAGIB</button>
+            <button type="button" data-mut="rail">RAIL</button>
+            <button type="button" data-mut="lowg">LOW G</button>
+          </div>
+        </label>
+
+        <label class="check">
+          <input id="random-loadout" type="checkbox" checked />
+          <span>Random starter weapons</span>
+        </label>
+
+        <label class="field">
+          <span>MOUSE <em id="sens-label">1.0</em></span>
+          <input id="sens" type="range" min="4" max="24" value="10" />
+        </label>
+
+        <button id="btn-start" type="button" class="start">ENTER ARENA</button>
+        <button id="btn-quit-menu" type="button" class="ghost danger">QUIT GAME</button>
+        <p class="hint">WASD move · mouse look · Space jump · double-tap dodge · 1–9 weapons · Tab scores · Esc menu</p>
+      </div>
+      <div class="menu-copy">
+        <div class="map-card">
+          <div class="map-kicker" id="map-kicker">DM-FOUNDRY</div>
+          <div class="map-blurb" id="map-blurb">Molten channels, catwalks, and a risky center. Close quarters with vertical fights.</div>
+        </div>
+      </div>
+    </div>
+
+    <div id="loader">
+      <div class="loader-inner">
+        <div class="eyebrow">RADIANT ARENA</div>
+        <div class="loader-bar"><span></span></div>
+        <div class="loader-text">IGNITING LIGHTMAPS</div>
+      </div>
+    </div>
+  </div>
+
+  <script src="js/vendor/three.min.js"></script>
+  <script src="js/textures.js"></script>
+  <script src="js/audio.js"></script>
+  <script src="js/weapons.js"></script>
+  <script src="js/carrier-detail.js"></script>
+  <script src="js/maps.js"></script>
+  <script src="js/actors.js"></script>
+  <script src="js/bots.js"></script>
+  <script src="js/game.js"></script>
+</body>
+</html>

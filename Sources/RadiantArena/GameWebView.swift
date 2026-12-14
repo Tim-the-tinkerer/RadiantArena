@@ -1,0 +1,321 @@
+import SwiftUI
+import WebKit
+
+struct GameWebView: NSViewRepresentable {
+    func makeCoordinator() -> Coordinator {
+        Coordinator()
+    }
+
+    func makeNSView(context: Context) -> WKWebView {
+        let config = WKWebViewConfiguration()
+        config.preferences.setValue(true, forKey: "allowFileAccessFromFileURLs")
+        let prefs = WKWebpagePreferences()
+        prefs.allowsContentJavaScript = true
+        config.defaultWebpagePreferences = prefs
+        config.suppressesIncrementalRendering = false
+        config.userContentController.add(context.coordinator, name: "arena")
+        if #available(macOS 13.3, *) {
+            config.preferences.isElementFullscreenEnabled = true
+        }
+
+        let wv = FocusWebView(frame: .zero, configuration: config)
+        wv.setValue(false, forKey: "drawsBackground")
+        if #available(macOS 12.0, *) {
+            wv.underPageBackgroundColor = NSColor(calibratedRed: 0.03, green: 0.04, blue: 0.06, alpha: 1)
+        }
+        wv.allowsMagnification = false
+        wv.allowsBackForwardNavigationGestures = false
+        wv.navigationDelegate = context.coordinator
+        context.coordinator.attach(wv)
+        context.coordinator.load(into: wv)
+        return wv
+    }
+
+    func updateNSView(_ nsView: WKWebView, context: Context) {}
+
+    static func dismantleNSView(_ nsView: WKWebView, coordinator: Coordinator) {
+        coordinator.teardown()
+        nsView.configuration.userContentController.removeScriptMessageHandler(forName: "arena")
+    }
+
+    final class Coordinator: NSObject, WKNavigationDelegate, WKScriptMessageHandler {
+        weak var webView: WKWebView?
+        private var monitor: Any?
+        private var capturing = false
+        private var cursorHidden = false
+        private var pendingDx: Double = 0
+        private var pendingDy: Double = 0
+        private var lookQueued = false
+        private var controlDown = false
+        private var focusObservers: [NSObjectProtocol] = []
+
+        func attach(_ webView: WKWebView) {
+            self.webView = webView
+            watchFocus()
+            guard monitor == nil else { return }
+            monitor = NSEvent.addLocalMonitorForEvents(
+                matching: [
+                    .keyDown, .keyUp, .flagsChanged,
+                    .mouseMoved, .leftMouseDragged, .rightMouseDragged, .otherMouseDragged,
+                    .leftMouseDown, .leftMouseUp,
+                    .rightMouseDown, .rightMouseUp,
+                    .scrollWheel,
+                ]
+            ) { [weak self] event in
+                self?.handle(event) ?? event
+            }
+        }
+
+        func teardown() {
+            setCapture(false)
+            let center = NotificationCenter.default
+            for obs in focusObservers {
+                center.removeObserver(obs)
+            }
+            focusObservers = []
+            if let monitor {
+                NSEvent.removeMonitor(monitor)
+            }
+            monitor = nil
+            webView = nil
+        }
+
+        private func watchFocus() {
+            guard focusObservers.isEmpty else { return }
+            let center = NotificationCenter.default
+            focusObservers.append(center.addObserver(
+                forName: NSApplication.didResignActiveNotification,
+                object: nil,
+                queue: .main
+            ) { [weak self] _ in
+                self?.lostFocus()
+            })
+            focusObservers.append(center.addObserver(
+                forName: NSWindow.didResignKeyNotification,
+                object: nil,
+                queue: .main
+            ) { [weak self] note in
+                guard let self, let win = note.object as? NSWindow, win === self.webView?.window else { return }
+                self.lostFocus()
+            })
+        }
+
+        // Cmd-Tab leaves the cursor dissociated for the whole Mac, and a held
+        // key never receives keyUp. Pause releases the cursor and clears keys.
+        private func lostFocus() {
+            controlDown = false
+            pendingDx = 0
+            pendingDy = 0
+            setCapture(false)
+            eval("RA.input&&RA.input.lostFocus&&RA.input.lostFocus()")
+        }
+
+        func load(into webView: WKWebView) {
+            var candidates: [URL] = []
+            if let url = Bundle.module.url(forResource: "index", withExtension: "html", subdirectory: "Web") {
+                candidates.append(url)
+            }
+            if let res = Bundle.main.resourceURL {
+                candidates.append(res.appendingPathComponent("Web/index.html"))
+                candidates.append(res.appendingPathComponent("RadiantArena_RadiantArena.bundle/Web/index.html"))
+            }
+            candidates.append(
+                URL(fileURLWithPath: FileManager.default.currentDirectoryPath)
+                    .appendingPathComponent("Sources/RadiantArena/Web/index.html")
+            )
+            for u in candidates where FileManager.default.fileExists(atPath: u.path) {
+                webView.loadFileURL(u, allowingReadAccessTo: u.deletingLastPathComponent())
+                return
+            }
+        }
+
+        func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+            webView.window?.acceptsMouseMovedEvents = true
+            webView.window?.makeFirstResponder(webView)
+        }
+
+        func userContentController(
+            _ userContentController: WKUserContentController,
+            didReceive message: WKScriptMessage
+        ) {
+            guard message.name == "arena" else { return }
+            let type: String?
+            if let body = message.body as? [String: Any] {
+                type = body["type"] as? String
+            } else {
+                type = message.body as? String
+            }
+            switch type {
+            case "capture": setCapture(true)
+            case "release": setCapture(false)
+            case "quit":
+                setCapture(false)
+                NSApp.terminate(nil)
+            default: break
+            }
+        }
+
+        private func setCapture(_ on: Bool) {
+            capturing = on
+            webView?.window?.acceptsMouseMovedEvents = true
+            webView?.window?.makeFirstResponder(webView)
+            eval("RA.input&&RA.input.setNative(\(on ? "true" : "false"))")
+            if on {
+                if !cursorHidden {
+                    NSCursor.hide()
+                    cursorHidden = true
+                }
+                CGAssociateMouseAndMouseCursorPosition(0)
+            } else {
+                CGAssociateMouseAndMouseCursorPosition(1)
+                if cursorHidden {
+                    NSCursor.unhide()
+                    cursorHidden = false
+                }
+            }
+        }
+
+        private func handle(_ event: NSEvent) -> NSEvent? {
+            if event.modifierFlags.contains(.command) {
+                return event
+            }
+
+            switch event.type {
+            case .keyDown, .keyUp:
+                guard let name = Self.keyName(event) else { return event }
+                if event.isARepeat { return capturing ? nil : event }
+                let down = event.type == .keyDown
+                if capturing {
+                    eval("RA.input&&RA.input.key(\(Self.quote(name)),\(down))")
+                    if name == "escape" && down {
+                        setCapture(false)
+                    }
+                    return nil
+                }
+                return event
+
+            case .flagsChanged:
+                let down = event.modifierFlags.contains(.control)
+                if down != controlDown {
+                    controlDown = down
+                    if capturing {
+                        eval("RA.input&&RA.input.key(\"control\",\(down))")
+                        return nil
+                    }
+                }
+                return capturing ? nil : event
+
+            case .mouseMoved, .leftMouseDragged, .rightMouseDragged, .otherMouseDragged:
+                if capturing {
+                    pendingDx += Double(event.deltaX)
+                    pendingDy += Double(-event.deltaY)
+                    queueLook()
+                    return nil
+                }
+                return event
+
+            case .leftMouseDown, .leftMouseUp:
+                if capturing {
+                    eval("RA.input&&RA.input.button(0,\(event.type == .leftMouseDown))")
+                    return nil
+                }
+                return event
+
+            case .rightMouseDown, .rightMouseUp:
+                if capturing {
+                    eval("RA.input&&RA.input.button(2,\(event.type == .rightMouseDown))")
+                    return nil
+                }
+                return event
+
+            case .scrollWheel:
+                if capturing {
+                    eval("RA.input&&RA.input.wheel(\(event.scrollingDeltaY))")
+                    return nil
+                }
+                return event
+
+            default:
+                return event
+            }
+        }
+
+        private func queueLook() {
+            guard !lookQueued else { return }
+            lookQueued = true
+            DispatchQueue.main.async { [weak self] in
+                guard let self else { return }
+                self.lookQueued = false
+                if !self.capturing {
+                    self.pendingDx = 0
+                    self.pendingDy = 0
+                    return
+                }
+                let dx = self.pendingDx
+                let dy = self.pendingDy
+                self.pendingDx = 0
+                self.pendingDy = 0
+                if dx != 0 || dy != 0 {
+                    self.eval("RA.input&&RA.input.look(\(dx),\(dy))")
+                }
+            }
+        }
+
+        private func eval(_ js: String) {
+            webView?.evaluateJavaScript(js, completionHandler: nil)
+        }
+
+        private static func quote(_ s: String) -> String {
+            "\"\(s)\""
+        }
+
+        private static func keyName(_ event: NSEvent) -> String? {
+            switch event.keyCode {
+            case 13: return "w"
+            case 0: return "a"
+            case 1: return "s"
+            case 2: return "d"
+            case 49: return " "
+            case 53: return "escape"
+            case 48: return "tab"
+            case 36, 76: return "enter"
+            case 18: return "1"
+            case 19: return "2"
+            case 20: return "3"
+            case 21: return "4"
+            case 23: return "5"
+            case 22: return "6"
+            case 26: return "7"
+            case 28: return "8"
+            case 25: return "9"
+            case 35: return "p"
+            case 46: return "m"
+            case 126: return "w"
+            case 125: return "s"
+            case 123: return "a"
+            case 124: return "d"
+            default:
+                if let chars = event.charactersIgnoringModifiers?.lowercased(),
+                   let ch = chars.first,
+                   ch.isLetter || ch.isNumber {
+                    return String(ch)
+                }
+                return nil
+            }
+        }
+    }
+}
+
+final class FocusWebView: WKWebView {
+    override var acceptsFirstResponder: Bool { true }
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        window?.acceptsMouseMovedEvents = true
+        window?.makeFirstResponder(self)
+    }
+
+    override func keyDown(with event: NSEvent) {
+        super.keyDown(with: event)
+    }
+}

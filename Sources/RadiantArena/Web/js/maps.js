@@ -1,0 +1,1863 @@
+window.RA = window.RA || {};
+
+(function (RA) {
+  function addBox(world, mat, x0, y0, z0, x1, y1, z1, opts) {
+    opts = opts || {};
+    if (x1 < x0) { const t = x0; x0 = x1; x1 = t; }
+    if (y1 < y0) { const t = y0; y0 = y1; y1 = t; }
+    if (z1 < z0) { const t = z0; z0 = z1; z1 = t; }
+    const sx = x1 - x0, sy = y1 - y0, sz = z1 - z0;
+    if (sx < 0.02 || sy < 0.02 || sz < 0.02) return null;
+    const geo = RA.tiledBox(sx, sy, sz, opts.tile || 3);
+    const mesh = new THREE.Mesh(geo, mat);
+    mesh.position.set((x0 + x1) * 0.5, (y0 + y1) * 0.5, (z0 + z1) * 0.5);
+    mesh.castShadow = false;
+    mesh.receiveShadow = false;
+    mesh.matrixAutoUpdate = false;
+    mesh.updateMatrix();
+    world.group.add(mesh);
+    if (opts.solid !== false) {
+      world.solids.push({
+        min: new THREE.Vector3(x0, y0, z0),
+        max: new THREE.Vector3(x1, y1, z1),
+      });
+    }
+    return mesh;
+  }
+
+  function addSolid(world, x0, y0, z0, x1, y1, z1) {
+    world.solids.push({
+      min: new THREE.Vector3(Math.min(x0, x1), Math.min(y0, y1), Math.min(z0, z1)),
+      max: new THREE.Vector3(Math.max(x0, x1), Math.max(y0, y1), Math.max(z0, z1)),
+    });
+  }
+
+  function stairSpec(x, z, y0, y1, dir, width, stepH, stepD) {
+    stepH = stepH || 0.28;
+    stepD = stepD || 0.62;
+    const rise = y1 - y0;
+    const steps = Math.max(2, Math.round(rise / stepH));
+    return { x, z, y0, dir, width, steps, sh: rise / steps, sd: stepD };
+  }
+
+  function addStairs(world, mat, x, z, y0, y1, dir, width, stepH, stepD) {
+    const spec = stairSpec(x, z, y0, y1, dir, width, stepH, stepD);
+    const sh = spec.sh, sd = spec.sd, steps = spec.steps;
+    for (let i = 0; i < steps; i++) {
+      const yy0 = y0 + i * sh;
+      // The extra thickness seals the joint with the next riser. On the last
+      // tread it would stand proud of the landing and trip the step-up.
+      const yy1 = yy0 + sh + (i === steps - 1 ? 0 : 0.02);
+      if (dir === "+z") addSolid(world, x, yy0, z + i * sd, x + width, yy1, z + (i + 1) * sd);
+      else if (dir === "-z") addSolid(world, x, yy0, z - (i + 1) * sd, x + width, yy1, z - i * sd);
+      else if (dir === "+x") addSolid(world, x + i * sd, yy0, z, x + (i + 1) * sd, yy1, z + width);
+      else addSolid(world, x - (i + 1) * sd, yy0, z, x - i * sd, yy1, z + width);
+    }
+    const chunk = 4;
+    for (let i = 0; i < steps; i += chunk) {
+      const n = Math.min(chunk, steps - i);
+      const yy0 = y0 + i * sh;
+      const yy1 = y0 + (i + n) * sh + (i + n >= steps ? 0 : 0.02);
+      if (dir === "+z") addBox(world, mat, x, yy0, z + i * sd, x + width, yy1, z + (i + n) * sd, { tile: 1.2, solid: false });
+      else if (dir === "-z") addBox(world, mat, x, yy0, z - (i + n) * sd, x + width, yy1, z - i * sd, { tile: 1.2, solid: false });
+      else if (dir === "+x") addBox(world, mat, x + i * sd, yy0, z, x + (i + n) * sd, yy1, z + width, { tile: 1.2, solid: false });
+      else addBox(world, mat, x - (i + n) * sd, yy0, z, x - i * sd, yy1, z + width, { tile: 1.2, solid: false });
+    }
+    return spec;
+  }
+
+  function stairWps(world, x, z, y0, y1, dir, width, stepH, stepD) {
+    const spec = stairSpec(x, z, y0, y1, dir, width, stepH, stepD);
+    const samples = [];
+    for (let i = 0; i < spec.steps; i += 4) samples.push(i);
+    if (samples[samples.length - 1] !== spec.steps - 1) samples.push(spec.steps - 1);
+    for (let s = 0; s < samples.length; s++) {
+      const i = samples[s];
+      const yy = y0 + (i + 1) * spec.sh + 0.02;
+      const along = (i + 0.5) * spec.sd;
+      const across = width * 0.5;
+      if (dir === "+z") wp(world, x + across, yy, z + along);
+      else if (dir === "-z") wp(world, x + across, yy, z - along);
+      else if (dir === "+x") wp(world, x + along, yy, z + across);
+      else wp(world, x - along, yy, z + across);
+    }
+  }
+
+  function lamp(world, x, y, z, mats) {
+    addBox(world, mats.black, x - 0.35, y, z - 0.35, x + 0.35, y + 0.25, z + 0.35, { solid: false });
+    addBox(world, mats.emissiveCyan, x - 0.22, y - 0.08, z - 0.22, x + 0.22, y, z + 0.22, { solid: false });
+  }
+
+  function strip(world, mat, x0, y0, z0, x1, y1, z1) {
+    addBox(world, mat, x0, y0, z0, x1, y1, z1, { solid: false, tile: 1 });
+  }
+
+  function wp(world, x, y, z) {
+    world.waypoints.push(new THREE.Vector3(x, y, z));
+  }
+
+  function spawn(world, x, y, z, yaw) {
+    world.spawns.push({ pos: new THREE.Vector3(x, y, z), yaw: yaw || 0 });
+  }
+
+  function pickup(world, type, x, y, z) {
+    world.pickups.push({ type, pos: new THREE.Vector3(x, y, z) });
+  }
+
+  function pad(world, x, y, z, vx, vy, vz) {
+    world.pads.push({
+      min: new THREE.Vector3(x - 0.8, y, z - 0.8),
+      max: new THREE.Vector3(x + 0.8, y + 1.2, z + 0.8),
+      vel: new THREE.Vector3(vx, vy, vz),
+    });
+    return { x, y, z };
+  }
+
+  // On the floor, within a step of a waypoint, off the pads and the stair runs.
+  // Farther than that, a bot closes only while it is still beside the waypoint.
+  RA.FLAG_HOMES = {
+    foundry: [[-18, 0, 12], [18, 0, -12]],
+    aether: [[-18, 0, 1.4], [18, 0, 1.4]],
+    warehouse: [[-22, 0, -19], [24, 0, -23.2]],
+    carrier: [[16, 5.2, 70], [-16, 0, -70]],
+  };
+
+  RA.MAP_INFO = {
+    foundry: {
+      title: "DM-FOUNDRY",
+      blurb: "Molten channels, catwalks, and a risky center. Close quarters with vertical fights.",
+    },
+    aether: {
+      title: "DM-AETHER",
+      blurb: "Twin towers over a sky fortress. Long sightlines for the Ion Rail, tight rooms inside.",
+    },
+    warehouse: {
+      title: "DM-WAREHOUSE",
+      blurb: "A tall depot of rooms and catwalks. The belt hits, the gantry load drops if you shoot it, and the hoist shoves the loft lip.",
+    },
+    carrier: {
+      title: "DM-CARRIER",
+      blurb: "A carrier underway. Engineering burns around a live core, and the shuttle bay vents to space if the field drops.",
+    },
+  };
+
+  function buildFoundry(mats) {
+    const world = newWorld("foundry", {
+      fog: 0x1a100c,
+      density: 0.009,
+      hemiSky: 0xffc8a0,
+      hemiGround: 0x4a2010,
+      dir: 0xffb070,
+      dirPos: [6, 9.5, 4],
+      killY: -8,
+    });
+    world.group.add(RA.makeSky("foundry"));
+
+    const X = 22, Z = 16, C = 12.4;
+    const px = 6.6, pz = 5.2;
+    const rim = 0.45;
+    const pitX = px + rim;
+    const pitZ = pz + rim;
+
+    // Floors stop at the outer face of the rust rim. Sharing that top put
+    // concrete and rust on the same pixels around the pit.
+    addBox(world, mats.concrete, -X, -1, -Z, X, 0, -pitZ);
+    addBox(world, mats.concrete, -X, -1, pitZ, X, 0, Z);
+    addBox(world, mats.steel, -X, -1, -pitZ, -pitX, 0, pitZ);
+    addBox(world, mats.steel, pitX, -1, -pitZ, X, 0, pitZ);
+
+    addBox(world, mats.rust, -px, -5.2, -pz, px, -4.55, pz);
+    addBox(world, mats.rust, -pitX, -5.1, -pz, -px, 0, pz);
+    addBox(world, mats.rust, px, -5.1, -pz, pitX, 0, pz);
+    addBox(world, mats.rust, -pitX, -5.1, -pitZ, pitX, 0, -pz);
+    addBox(world, mats.rust, -pitX, -5.1, pz, pitX, 0, pitZ);
+    strip(world, mats.hazard, -px - 0.2, 0.02, -pz - 0.2, px + 0.2, 0.1, -pz + 0.35);
+    strip(world, mats.hazard, -px - 0.2, 0.02, pz - 0.35, px + 0.2, 0.1, pz + 0.2);
+
+    const lavaGeo = new THREE.PlaneGeometry(px * 2 - 0.3, pz * 2 - 0.3, 1, 1);
+    lavaGeo.rotateX(-Math.PI / 2);
+    const lava = new THREE.Mesh(lavaGeo, mats.lava);
+    lava.position.set(0, -4.5, 0);
+    world.group.add(lava);
+    world.lavaMeshes.push(lava);
+    world.lava.push({ min: new THREE.Vector3(-px, -5.1, -pz), max: new THREE.Vector3(px, -4.2, pz) });
+    const lavaLight = new THREE.PointLight(0xff6611, 8, 18, 2);
+    lavaLight.position.set(0, -2.4, 0);
+    world.group.add(lavaLight);
+
+    addBox(world, mats.darkSteel, -X - 1.1, 0, -Z - 1.1, -X, C, Z + 1.1);
+    addBox(world, mats.darkSteel, X, 0, -Z - 1.1, X + 1.1, C, Z + 1.1);
+    addBox(world, mats.darkSteel, -X, 0, -Z - 1.1, X, C, -Z);
+    addBox(world, mats.darkSteel, -X, 0, Z, X, C, Z + 1.1);
+    addBox(world, mats.darkSteel, -X, C, -Z, X, C + 0.8, Z, { tile: 6, castShadow: false });
+
+    [[-8.6, -6.6], [8.6, -6.6], [-8.6, 6.6], [8.6, 6.6]].forEach(([x, z]) => {
+      addBox(world, mats.steel, x - 0.7, 0, z - 0.7, x + 0.7, 8.6, z + 0.7, { tile: 2 });
+      const face = 0.7, gap = 0.02, thick = 0.06, y0 = 4.22, y1 = 4.38;
+      strip(world, mats.emissiveOrange, x - face, y0, z - face - gap - thick, x + face, y1, z - face - gap);
+      strip(world, mats.emissiveOrange, x - face, y0, z + face + gap, x + face, y1, z + face + gap + thick);
+      strip(world, mats.emissiveOrange, x - face - gap - thick, y0, z - face, x - face - gap, y1, z + face);
+      strip(world, mats.emissiveOrange, x + face + gap, y0, z - face, x + face + gap + thick, y1, z + face);
+    });
+
+    addBox(world, mats.steel, -X + 0.4, 6.95, Z - 3.2, X - 0.4, 7.22, Z - 0.3, { tile: 2 });
+    addBox(world, mats.steel, -X + 0.4, 6.95, -Z + 0.3, X - 0.4, 7.22, -Z + 3.2, { tile: 2 });
+    addBox(world, mats.steel, -X + 0.4, 6.95, -Z + 3.2, -X + 3.4, 7.22, Z - 3.2, { tile: 2 });
+    addBox(world, mats.steel, X - 3.4, 6.95, -Z + 3.2, X - 0.4, 7.22, Z - 3.2, { tile: 2 });
+    addBox(world, mats.grate, -8.5, 7.05, -1.15, 8.5, 7.22, 1.15, { tile: 1.4 });
+    strip(world, mats.emissiveCyan, -8.5, 7.24, -1.15, 8.5, 7.32, -1.05);
+    strip(world, mats.emissiveCyan, -8.5, 7.24, 1.05, 8.5, 7.32, 1.15);
+    // Every catwalk top is 7.22. A 6 cm lip still trips the full step-up,
+    // and two tops on the same patch flicker.
+    const catTop = 7.22;
+    const catSteps = Math.round(catTop / 0.3);
+    const catRun = catSteps * 0.62;
+    const westLand = -12.5 + catRun;
+    const eastLand = 12.5 - catRun;
+    addBox(world, mats.steel, -X + 3.4, 6.95, westLand, -8.5, catTop, 4.7, { tile: 2 });
+    addBox(world, mats.steel, -10.4, 6.95, 0.85, -8.5, catTop, westLand, { tile: 2 });
+    addBox(world, mats.steel, -8.5, 6.95, 1.15, -8.35, catTop, 4.7, { tile: 2 });
+    addBox(world, mats.steel, 8.5, 6.95, -4.7, X - 3.4, catTop, eastLand, { tile: 2 });
+    addBox(world, mats.steel, 8.5, 6.95, eastLand, 10.4, catTop, -0.85, { tile: 2 });
+    addBox(world, mats.steel, 8.35, 6.95, -4.7, 8.5, catTop, -1.15, { tile: 2 });
+
+    addBox(world, mats.steel, 14.5, 0, -4.2, 21.6, 1.35, 4.2);
+    addBox(world, mats.steel, -21.6, 0, -4.2, -14.5, 1.35, 4.2);
+    strip(world, mats.hazard, 14.5, 1.37, -4.2, 21.6, 1.44, -3.9);
+    strip(world, mats.hazard, -21.6, 1.37, -4.2, -14.5, 1.44, -3.9);
+
+    addStairs(world, mats.steel, -17.4, -12.5, 0, 7.22, "+z", 2.15, 0.3);
+    stairWps(world, -17.4, -12.5, 0, 7.22, "+z", 2.15, 0.3);
+    addStairs(world, mats.steel, 15.25, 12.5, 0, 7.22, "-z", 2.15, 0.3);
+    stairWps(world, 15.25, 12.5, 0, 7.22, "-z", 2.15, 0.3);
+    addStairs(world, mats.steel, -12.5, 10.5, 0, 7.22, "+x", 2.15, 0.3);
+    stairWps(world, -12.5, 10.5, 0, 7.22, "+x", 2.15, 0.3);
+    wp(world, 2.07, 7.24, 12.9);
+    addStairs(world, mats.steel, 12.5, -12.65, 0, 7.22, "-x", 2.15, 0.3);
+    stairWps(world, 12.5, -12.65, 0, 7.22, "-x", 2.15, 0.3);
+    wp(world, -2.07, 7.24, -12.9);
+    addStairs(world, mats.steel, -12.3, -0.8, 0, 1.35, "-x", 1.6, 0.34, 0.55);
+    stairWps(world, -12.3, -0.8, 0, 1.35, "-x", 1.6, 0.34, 0.55);
+    wp(world, -11.5, 0.05, 0);
+    addStairs(world, mats.steel, 12.3, -0.8, 0, 1.35, "+x", 1.6, 0.34, 0.55);
+    stairWps(world, 12.3, -0.8, 0, 1.35, "+x", 1.6, 0.34, 0.55);
+    wp(world, 11.5, 0.05, 0);
+
+    addBox(world, mats.trim, -X + 0.05, 3.4, -Z + 0.05, X - 0.05, 3.7, -Z + 0.18, { solid: false });
+    addBox(world, mats.trim, -X + 0.05, 3.4, Z - 0.18, X - 0.05, 3.7, Z - 0.05, { solid: false });
+    strip(world, mats.emissiveOrange, -X + 0.2, 3.5, -Z + 0.2, X - 0.2, 3.62, -Z + 0.32);
+
+    for (let x = -16; x <= 16; x += 16) {
+      for (let z = -10; z <= 10; z += 20) {
+        lamp(world, x, C - 0.27, z, mats);
+      }
+    }
+
+    for (let z = -12; z <= 12; z += 6) {
+      // The wall occupies x -23.1 to -22. A pipe through that slab flickers
+      // where the two surfaces meet, so the run stops on each face.
+      [[-25.5, -23.12], [-21.98, -17.5]].forEach((span) => {
+        const len = span[1] - span[0];
+        const pipe = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.18, len, 10), mats.rust);
+        pipe.rotation.z = Math.PI / 2;
+        pipe.position.set((span[0] + span[1]) * 0.5, 9.4, z);
+        pipe.castShadow = false;
+        world.group.add(pipe);
+      });
+    }
+
+    const p = pad(world, 0, 0.02, 9.2, 0, 21, 0);
+    addBox(world, mats.emissiveGold, p.x - 0.7, 0.02, p.z - 0.7, p.x + 0.7, 0.14, p.z + 0.7, { solid: false });
+    pad(world, 0, 0.02, -9.2, 0, 21, 0);
+    addBox(world, mats.emissiveGold, -0.7, 0.02, -9.9, 0.7, 0.14, -8.5, { solid: false });
+
+    function faceOrigin(x, z) {
+      return Math.atan2(x, z);
+    }
+    spawn(world, -18, 0, -12, faceOrigin(-18, -12));
+    spawn(world, 18, 0, -12, faceOrigin(18, -12));
+    spawn(world, -18, 0, 12, faceOrigin(-18, 12));
+    spawn(world, 18, 0, 12, faceOrigin(18, 12));
+    spawn(world, 0, 0, -14, 0);
+    spawn(world, 0, 0, 14, Math.PI);
+    spawn(world, -19.5, 7.22, 0, Math.PI / 2);
+    spawn(world, 19.5, 7.22, 0, -Math.PI / 2);
+    spawn(world, 18, 1.35, 0, Math.PI);
+    spawn(world, -18, 1.35, 0, 0);
+
+    pickup(world, "shock", -18, 1.55, 0);
+    pickup(world, "stinger", 18, 1.55, 0);
+    pickup(world, "shard", -19, 7.45, 14);
+    pickup(world, "rocket", 19, 7.45, -14);
+    pickup(world, "rail", 0, 7.5, 14.4);
+    pickup(world, "sludge", 0, 7.5, -14.4);
+    pickup(world, "nova", 0, 7.55, 0);
+    pickup(world, "health", -10, 0.4, -12);
+    pickup(world, "health", 10, 0.4, 12);
+    pickup(world, "vial", -8, 0.35, 8);
+    pickup(world, "vial", 8, 0.35, -8);
+    pickup(world, "armor", 0, 0.45, -14.5);
+    pickup(world, "mega", 0, 0.5, 14.5);
+    pickup(world, "ammo", -14, 0.35, 8);
+    pickup(world, "ammo", 14, 0.35, -8);
+
+    [
+      [-18, 0, -12], [18, 0, -12], [-18, 0, 12], [18, 0, 12],
+      [0, 0, -14], [0, 0, 14], [-18, 1.35, 0], [18, 1.35, 0],
+      [-19, 7.22, 0], [19, 7.22, 0], [0, 7.22, 0],
+      [-19.2, 7.22, 3.6], [-14, 7.22, 3.6], [-9.6, 7.22, 3.6], [-9.2, 7.22, 1.0], [-6.5, 7.22, 0.4],
+      [19.2, 7.22, -3.6], [14, 7.22, -3.6], [9.6, 7.22, -3.6], [9.2, 7.22, -1.0], [6.5, 7.22, -0.4],
+      [-19, 7.22, 14], [19, 7.22, -14], [0, 7.22, 14], [0, 7.22, -14],
+      [-9.5, 7.22, 14], [9.5, 7.22, 14], [19, 7.22, 14],
+      [-19, 7.22, -14], [-9.5, 7.22, -14], [9.5, 7.22, -14],
+      [-8, 0, 8], [8, 0, -8], [3.2, 0, 7.2], [-3.2, 0, -7.2],
+      [-18, 0, -14.6], [18, 0, 14.6], [-9, 0, -14.2], [9, 0, 14.2],
+      [-10, 0, -8], [10, 0, 8],
+    ].forEach((p) => wp(world, p[0], p[1], p[2]));
+
+    return world;
+  }
+
+  function subtractXZ(rect, hole) {
+    const x0 = Math.max(rect.x0, hole.x0);
+    const x1 = Math.min(rect.x1, hole.x1);
+    const z0 = Math.max(rect.z0, hole.z0);
+    const z1 = Math.min(rect.z1, hole.z1);
+    if (x1 - x0 < 0.02 || z1 - z0 < 0.02) return [rect];
+    const out = [];
+    if (z0 - rect.z0 > 0.02) out.push({ x0: rect.x0, z0: rect.z0, x1: rect.x1, z1: z0 });
+    if (rect.z1 - z1 > 0.02) out.push({ x0: rect.x0, z0: z1, x1: rect.x1, z1: rect.z1 });
+    if (x0 - rect.x0 > 0.02) out.push({ x0: rect.x0, z0: z0, x1: x0, z1: z1 });
+    if (rect.x1 - x1 > 0.02) out.push({ x0: x1, z0: z0, x1: rect.x1, z1: z1 });
+    return out;
+  }
+
+  function addSlab(world, mat, x0, y, z0, x1, z1, holes) {
+    let rects = [{ x0, z0, x1, z1 }];
+    for (let h = 0; h < holes.length; h++) {
+      const next = [];
+      for (let i = 0; i < rects.length; i++) {
+        const parts = subtractXZ(rects[i], holes[h]);
+        for (let p = 0; p < parts.length; p++) next.push(parts[p]);
+      }
+      rects = next;
+    }
+    for (let i = 0; i < rects.length; i++) {
+      const r = rects[i];
+      addBox(world, mat, r.x0, y - 0.28, r.z0, r.x1, y, r.z1, { tile: 2 });
+    }
+  }
+
+  function towerFlight(cx, cz, level) {
+    const half = 4.1, wall = 0.45;
+    const stepD = 0.36, stepH = 0.375, width = 2.0;
+    const y0 = level * 6;
+    const x0 = cx - half + wall + 1.15;
+    const zIn = cz - (half - wall);
+    const zOut = cz + (half - wall);
+    const margin = 0.15;
+    const z0 = level === 0 ? zIn + margin : zOut - margin - width;
+    return { x0, z0, y0, y1: y0 + 6, dir: "+x", width, stepH, stepD };
+  }
+
+  function flightHole(cx, cz, level) {
+    const f = towerFlight(cx, cz, level);
+    const steps = Math.max(2, Math.round((f.y1 - f.y0) / f.stepH));
+    return {
+      x0: f.x0,
+      x1: f.x0 + steps * f.stepD,
+      z0: f.z0,
+      z1: f.z0 + f.width,
+    };
+  }
+
+  function buildTowerFlight(world, mats, cx, cz, level) {
+    const f = towerFlight(cx, cz, level);
+    addStairs(world, mats.tealMetal, f.x0, f.z0, f.y0, f.y1, f.dir, f.width, f.stepH, f.stepD);
+    stairWps(world, f.x0, f.z0, f.y0, f.y1, f.dir, f.width, f.stepH, f.stepD);
+    const pocketX = f.x0 - 0.55;
+    wp(world, pocketX, f.y0 + 0.05, f.z0 + f.width * 0.5);
+    const mouthZ = level === 0 ? f.z0 + f.width + 0.7 : f.z0 - 0.7;
+    wp(world, pocketX, f.y0 + 0.05, mouthZ);
+    const steps = Math.max(2, Math.round((f.y1 - f.y0) / f.stepH));
+    const landX = f.x0 + (steps - 0.5) * f.stepD;
+    const landZ = level === 0 ? f.z0 + f.width + 0.35 : f.z0 - 0.35;
+    wp(world, landX, f.y1 + 0.02, landZ);
+  }
+
+  function addTower(world, mats, cx, cz, innerSign) {
+    const half = 4.1;
+    const wall = 0.45;
+    const floors = 2;
+    const fh = 6;
+    const height = floors * fh + 0.3;
+    const slabT = 0.28;
+    const inner = half - wall;
+    for (let f = 0; f <= floors; f++) {
+      const y = f * fh;
+      const holes = [];
+      if (f === 1) holes.push(flightHole(cx, cz, 0));
+      if (f === 2) holes.push(flightHole(cx, cz, 1));
+      addSlab(world, mats.tealMetal, cx - half, y, cz - half, cx + half, cz + half, holes);
+      if (f < floors) {
+        // Sit on the outer face. Flush with the wall, the band shares that
+        // surface and the two fight for the same pixels.
+        strip(world, mats.goldTrim, cx - half, y + 2.6, cz - half - 0.05, cx + half, y + 2.75, cz - half);
+      }
+    }
+    // The shell stops under each slab. Through that band the floor is the
+    // only outer face, so the wall and the floor do not share a skin.
+    function addShell(x0, z0, x1, z1) {
+      let y = 0;
+      for (let f = 1; f <= floors; f++) {
+        const top = f * fh;
+        addBox(world, mats.tealMetal, x0, y, z0, x1, top - slabT, z1);
+        y = top;
+      }
+      addBox(world, mats.tealMetal, x0, y, z0, x1, height, z1);
+    }
+    addShell(cx - half, cz + inner, cx + half, cz + half);
+    addShell(cx - half, cz - half, cx + half, cz - inner);
+    const doorX0 = innerSign < 0 ? cx + half - wall : cx - half;
+    const doorX1 = innerSign < 0 ? cx + half : cx - half + wall;
+    if (innerSign < 0) addShell(cx - half, cz - inner, cx - half + wall, cz + inner);
+    else addShell(cx + half - wall, cz - inner, cx + half, cz + inner);
+    for (let f = 0; f < floors + 1; f++) {
+      const y0 = f * fh;
+      addBox(world, mats.tealMetal, doorX0, y0, cz - inner, doorX1, y0 + 2.5, cz - 1.0);
+      addBox(world, mats.tealMetal, doorX0, y0, cz + 1.0, doorX1, y0 + 2.5, cz + inner);
+      const yNext = y0 + fh;
+      if (y0 + 2.5 < height - 0.05 && yNext <= floors * fh + 0.001) {
+        addBox(world, mats.tealMetal, doorX0, y0 + 2.5, cz - inner, doorX1, yNext - slabT, cz + inner);
+      }
+    }
+    const glass = new THREE.Mesh(new THREE.BoxGeometry(half * 1.4, 2.2, 0.08), mats.glass);
+    glass.position.set(cx, 9.2, cz + half - 0.2);
+    world.group.add(glass);
+  }
+
+  function buildAether(mats) {
+    const world = newWorld("aether", {
+      fog: 0x1a1630,
+      density: 0.008,
+      hemiSky: 0xffd0a0,
+      hemiGround: 0x243050,
+      dir: 0xffd8b0,
+      dirPos: [18, 22, 12],
+      killY: -18,
+    });
+    world.group.add(RA.makeSky("aether"));
+
+    addBox(world, mats.stone, -10, -1, -8, 10, 0, 8, { tile: 4 });
+    // Side courts stop where the center court and the tower floors already
+    // are. Two meshes on that same top were the pattern flickering underfoot.
+    const courtHalf = 4.1;
+    const westFace = -18 + courtHalf;
+    const eastFace = 18 - courtHalf;
+    addBox(world, mats.stone, -22, -1, courtHalf, westFace, 0, 5.5, { tile: 4 });
+    addBox(world, mats.stone, -22, -1, -5.5, westFace, 0, -courtHalf, { tile: 4 });
+    addBox(world, mats.stone, westFace, -1, -5.5, -10, 0, 5.5, { tile: 4 });
+    addBox(world, mats.stone, 10, -1, -5.5, eastFace, 0, 5.5, { tile: 4 });
+    addBox(world, mats.stone, eastFace, -1, courtHalf, 22, 0, 5.5, { tile: 4 });
+    addBox(world, mats.stone, eastFace, -1, -5.5, 22, 0, -courtHalf, { tile: 4 });
+    addBox(world, mats.stone, -5, -1, 8, 5, 0, 14.5, { tile: 3 });
+    addBox(world, mats.stone, -5, -1, -14.5, 5, 0, -8, { tile: 3 });
+
+    strip(world, mats.goldTrim, -10, 0.03, -8, 10, 0.1, -7.85);
+    strip(world, mats.goldTrim, -10, 0.03, 7.85, 10, 0.1, 8);
+
+    addTower(world, mats, -18, 0, -1);
+    addTower(world, mats, 18, 0, 1);
+    buildTowerFlight(world, mats, -18, 0, 0);
+    buildTowerFlight(world, mats, -18, 0, 1);
+    buildTowerFlight(world, mats, 18, 0, 0);
+    buildTowerFlight(world, mats, 18, 0, 1);
+
+    // The center pad's velocity is straight up. A solid deck over that column
+    // stops the boost on the underside, so the middle of this span stays open
+    // and the east deck is the landing. The north plank keeps the bridge walkable.
+    // Tops match the tower floors (6 and 12). A higher lip at the doorway is a
+    // wall to the body, and the 0.4 step-up hops over it.
+    const westDoor = -18 + 4.1;
+    const eastDoor = 18 - 4.1;
+    const deck = 0.26;
+    addBox(world, mats.tealMetal, westDoor, 6 - deck, -1.25, -1.05, 6, 1.25, { tile: 2 });
+    addBox(world, mats.tealMetal, 1.05, 6 - deck, -1.25, eastDoor, 6, 1.25, { tile: 2 });
+    addBox(world, mats.tealMetal, -2.2, 6 - deck, 1.25, 2.2, 6, 2.5, { tile: 2 });
+    addBox(world, mats.tealMetal, westDoor, 12 - deck, -1.25, eastDoor, 12, 1.25, { tile: 2 });
+    strip(world, mats.goldTrim, westDoor, 6.03, -1.25, -1.05, 6.75, -1.12);
+    strip(world, mats.goldTrim, 1.05, 6.03, -1.25, eastDoor, 6.75, -1.12);
+    strip(world, mats.goldTrim, westDoor, 6.03, 1.12, -1.05, 6.75, 1.25);
+    strip(world, mats.goldTrim, 1.05, 6.03, 1.12, eastDoor, 6.75, 1.25);
+    strip(world, mats.emissiveCyan, westDoor, 12.03, -1.25, eastDoor, 12.17, -1.12);
+    strip(world, mats.emissiveCyan, westDoor, 12.03, 1.12, eastDoor, 12.17, 1.25);
+
+    addBox(world, mats.stone, -2.4, 2.7, -2.4, 2.4, 3.0, 2.4);
+    const jp = pad(world, 0, 3.02, 0, 0, 14.5, 0);
+    addBox(world, mats.emissiveGold, jp.x - 0.7, 3.03, jp.z - 0.7, jp.x + 0.7, 3.15, jp.z + 0.7, { solid: false });
+    pad(world, 0, 0.02, 12.5, 0, 19, 0);
+    addBox(world, mats.emissiveGold, -0.7, 0.03, 11.8, 0.7, 0.15, 13.2, { solid: false });
+    pad(world, 0, 0.02, -12.5, 0, 19, 0);
+    addBox(world, mats.emissiveGold, -0.7, 0.03, -13.2, 0.7, 0.15, -11.8, { solid: false });
+    // No pads on the tower doors. The old plates at x = ±12 sat on the only
+    // walk in, and the boost hit the header over the opening.
+    // Run ends on the pedestal face (x = 2.4). A longer run sat inside it.
+    addStairs(world, mats.stone, 7.7, 0.9, 0, 3, "-x", 1.7, 0.3, 0.53);
+    stairWps(world, 7.7, 0.9, 0, 3, "-x", 1.7, 0.3, 0.53);
+
+    const sun = new THREE.PointLight(0xffaa66, 2.2, 36, 2);
+    sun.position.set(20, 14, 16);
+    world.group.add(sun);
+
+    for (let i = 0; i < 7; i++) {
+      const rock = new THREE.Mesh(RA.tiledBox(1.4 + i * 0.15, 0.7, 1.1, 1.5), mats.stone);
+      rock.position.set(-28 + i * 3.5, -4 - (i % 3), -18 + (i % 4) * 6);
+      rock.rotation.set(0.2 * i, 0.4 * i, 0.1);
+      world.group.add(rock);
+    }
+
+    spawn(world, -8, 0, 6, 0.4);
+    spawn(world, 8, 0, 6, -0.4);
+    spawn(world, -8, 0, -6, 2.4);
+    spawn(world, 8, 0, -6, -2.4);
+    spawn(world, 3.2, 0, 13.8, Math.PI);
+    spawn(world, -3.2, 0, -13.8, 0);
+    spawn(world, -18, 6, 0, 1.57);
+    spawn(world, 18, 6, 0, -1.57);
+    spawn(world, -18, 12, 0, 1.57);
+    spawn(world, 18, 12, 0, -1.57);
+
+    pickup(world, "rail", -18, 12.4, 0);
+    pickup(world, "rocket", 18, 12.4, 0);
+    pickup(world, "shock", -18, 6.4, 0);
+    pickup(world, "shard", 18, 6.4, 0);
+    // In front of the tongue pads, not on them. Standing on the old spots
+    // launched a bot before the gun was inside pickup range.
+    pickup(world, "stinger", 0, 0.4, 10.5);
+    pickup(world, "sludge", 0, 0.4, -10.5);
+    pickup(world, "nova", 0, 3.4, 0);
+    pickup(world, "mega", 4.2, 6.27, 0);
+    pickup(world, "armor", -18, 0.4, 0);
+    pickup(world, "health", 18, 0.4, 0);
+    pickup(world, "vial", -6, 0.35, 4);
+    pickup(world, "vial", 6, 0.35, -4);
+    pickup(world, "ammo", -10, 0.35, 0);
+    pickup(world, "ammo", 10, 0.35, 0);
+
+    [
+      [-8, 0, 6], [8, 0, 6], [-8, 0, -6], [8, 0, -6],
+      [2.6, 0, 12], [0, 0, 10.5], [0, 0, 8.2], [3.2, 0, 13.8],
+      [-2.6, 0, -12], [0, 0, -10.5], [0, 0, -8.2], [-3.2, 0, -13.8], [0, 0, 0],
+      [-18, 0, 0], [18, 0, 0], [-18, 6, 0], [18, 6, 0],
+      [-18, 12, 0], [18, 12, 0],
+      [-16, 6, 0], [-14.5, 6, 0], [-12.5, 6, 0],
+      [12.5, 6, 0], [14.5, 6, 0], [16, 6, 0],
+      [-16, 12, 0], [-14.5, 12, 0], [-12.5, 12, 0],
+      [12.5, 12, 0], [14.5, 12, 0], [16, 12, 0],
+      [-9, 6, 0], [-1.6, 6, 0], [-1.6, 6, 1.9], [0, 6, 1.9],
+      [1.6, 6, 1.9], [1.6, 6, 0], [4.2, 6, 0], [9, 6, 0],
+      [-9, 12, 0], [0, 12, 0], [9, 12, 0],
+      [-9, 0.05, 2.4], [-13.35, 0.05, 2.2], [-13.35, 0.05, 0],
+      [9, 0.05, 2.4], [13.35, 0.05, 2.2], [13.35, 0.05, 0],
+      [1.6, 3.02, 1.55], [0, 3.05, 1.05],
+    ].forEach((p) => wp(world, p[0], p[1], p[2]));
+
+    return world;
+  }
+
+  function newWorld(id, env) {
+    return {
+      id,
+      group: new THREE.Group(),
+      solids: [],
+      spawns: [],
+      pickups: [],
+      waypoints: [],
+      adj: [],
+      pads: [],
+      lights: [],
+      lava: [],
+      lavaMeshes: [],
+      livePickups: [],
+      movers: [],
+      strikes: [],
+      time: 0,
+      env,
+      killY: env.killY,
+    };
+  }
+
+  function footSupported(solids, x, y, z) {
+    const r = 0.2;
+    for (let i = 0; i < solids.length; i++) {
+      const s = solids[i];
+      if (x + r <= s.min.x || x - r >= s.max.x) continue;
+      if (z + r <= s.min.z || z - r >= s.max.z) continue;
+      const top = s.max.y;
+      if (top < y - 0.28 || top > y + 0.2) continue;
+      if (s.min.y > y + 0.05) continue;
+      return true;
+    }
+    return false;
+  }
+
+  function bodyClear(world, a, b, tmpA, tmpB) {
+    const sx = b.x - a.x, sz = b.z - a.z;
+    const horiz = Math.hypot(sx, sz);
+    const ox = horiz > 0.05 ? -sz / horiz * 0.38 : 0;
+    const oz = horiz > 0.05 ? sx / horiz * 0.38 : 0;
+    const offsets = [[0, 0], [ox, oz], [-ox, -oz]];
+    const heights = [0.45, 1.1];
+    for (let h = 0; h < heights.length; h++) {
+      for (let k = 0; k < offsets.length; k++) {
+        tmpA.set(a.x + offsets[k][0], a.y + heights[h], a.z + offsets[k][1]);
+        tmpB.set(b.x + offsets[k][0], b.y + heights[h], b.z + offsets[k][1]);
+        const dir = tmpB.clone().sub(tmpA);
+        const len = dir.length();
+        if (len < 0.05) continue;
+        dir.multiplyScalar(1 / len);
+        if (RA.raycastWorld(tmpA, dir, len - 0.25, world.solids)) return false;
+      }
+    }
+    return true;
+  }
+
+  function padClear(world, a, b) {
+    const steps = Math.max(2, Math.ceil(a.distanceTo(b) / 0.4));
+    for (let s = 0; s <= steps; s++) {
+      const t = s / steps;
+      const x = a.x + (b.x - a.x) * t;
+      const y = a.y + (b.y - a.y) * t;
+      const z = a.z + (b.z - a.z) * t;
+      for (let i = 0; i < world.pads.length; i++) {
+        const p = world.pads[i];
+        if (x > p.min.x - 0.2 && x < p.max.x + 0.2 &&
+            z > p.min.z - 0.2 && z < p.max.z + 0.2 &&
+            y > p.min.y - 0.4 && y < p.max.y) return false;
+      }
+    }
+    return true;
+  }
+
+  function applyPose(m, t) {
+    const p = m.pose(t);
+    m.group.position.set(p.x, p.y, p.z);
+    m.solid.min.set(p.x - m.hx, p.y - m.hy, p.z - m.hz);
+    m.solid.max.set(p.x + m.hx, p.y + m.hy, p.z + m.hz);
+    if (m.extras) {
+      for (let i = 0; i < m.extras.length; i++) {
+        const e = m.extras[i];
+        e.solid.min.set(p.x + e.ox - e.hx, p.y + e.oy - e.hy, p.z + e.oz - e.hz);
+        e.solid.max.set(p.x + e.ox + e.hx, p.y + e.oy + e.hy, p.z + e.oz + e.hz);
+      }
+    }
+    if (m.onPose) m.onPose(p, t);
+  }
+
+  function makeMover(world, spec) {
+    const solid = { min: new THREE.Vector3(), max: new THREE.Vector3(), mover: true };
+    world.solids.push(solid);
+    const group = new THREE.Group();
+    group.name = spec.name;
+    world.group.add(group);
+    const mover = {
+      name: spec.name,
+      solid: solid,
+      group: group,
+      hx: spec.hx,
+      hy: spec.hy,
+      hz: spec.hz,
+      pose: spec.pose,
+      period: spec.period,
+      navSweep: !!spec.navSweep,
+      carry: !!spec.carry,
+      push: spec.push === undefined ? true : spec.push,
+      extras: [],
+      onPose: null,
+    };
+    if (spec.extras) {
+      for (let i = 0; i < spec.extras.length; i++) {
+        const src = spec.extras[i];
+        const eSolid = { min: new THREE.Vector3(), max: new THREE.Vector3(), mover: true };
+        world.solids.push(eSolid);
+        mover.extras.push({
+          ox: src.ox, oy: src.oy, oz: src.oz,
+          hx: src.hx, hy: src.hy, hz: src.hz,
+          solid: eSolid,
+        });
+      }
+    }
+    spec.build(group);
+    world.movers.push(mover);
+    applyPose(mover, 0);
+    return mover;
+  }
+
+  // Belt and gantry solids cover their whole travel while the nav graph is built,
+  // then snap back to the pose at t = 0. The hoist is caged, so it is not swept:
+  // a column up to the loft would look like a floor to the linker.
+  function sweepMover(m) {
+    const n = 48;
+    const pad = 0.25;
+    let x0 = Infinity, y0 = Infinity, z0 = Infinity, x1 = -Infinity, y1 = -Infinity, z1 = -Infinity;
+    const boxes = (m.extras || []).map(function () {
+      return { x0: Infinity, y0: Infinity, z0: Infinity, x1: -Infinity, y1: -Infinity, z1: -Infinity };
+    });
+    for (let i = 0; i <= n; i++) {
+      const p = m.pose((i / n) * m.period);
+      x0 = Math.min(x0, p.x - m.hx); y0 = Math.min(y0, p.y - m.hy); z0 = Math.min(z0, p.z - m.hz);
+      x1 = Math.max(x1, p.x + m.hx); y1 = Math.max(y1, p.y + m.hy); z1 = Math.max(z1, p.z + m.hz);
+      for (let e = 0; e < boxes.length; e++) {
+        const src = m.extras[e];
+        const b = boxes[e];
+        const cx = p.x + src.ox, cy = p.y + src.oy, cz = p.z + src.oz;
+        b.x0 = Math.min(b.x0, cx - src.hx); b.y0 = Math.min(b.y0, cy - src.hy); b.z0 = Math.min(b.z0, cz - src.hz);
+        b.x1 = Math.max(b.x1, cx + src.hx); b.y1 = Math.max(b.y1, cy + src.hy); b.z1 = Math.max(b.z1, cz + src.hz);
+      }
+    }
+    m.solid.min.set(x0 - pad, y0 - pad, z0 - pad);
+    m.solid.max.set(x1 + pad, y1 + pad, z1 + pad);
+    for (let e = 0; e < boxes.length; e++) {
+      const b = boxes[e];
+      m.extras[e].solid.min.set(b.x0 - pad, b.y0 - pad, b.z0 - pad);
+      m.extras[e].solid.max.set(b.x1 + pad, b.y1 + pad, b.z1 + pad);
+    }
+  }
+
+  function strike(world, actor, amount, attacker, kind) {
+    if (!world || !actor || actor.dead || amount <= 0) return;
+    world.strikes.push({ actor: actor, amount: amount, attacker: attacker || null, kind: kind });
+  }
+
+  function shoveSolid(world, actors, s, axis, trackZ) {
+    for (let i = 0; i < actors.length; i++) {
+      const a = actors[i];
+      if (!a || a.dead) continue;
+      const r = a.radius;
+      const feet = a.pos.y;
+      const head = feet + a.height;
+      if (head <= s.min.y + 0.001 || feet >= s.max.y - 0.08) continue;
+      if (a.pos.x + r <= s.min.x || a.pos.x - r >= s.max.x) continue;
+      if (a.pos.z + r <= s.min.z || a.pos.z - r >= s.max.z) continue;
+      const penX = Math.min(s.max.x - (a.pos.x - r), (a.pos.x + r) - s.min.x);
+      const penZ = Math.min(s.max.z - (a.pos.z - r), (a.pos.z + r) - s.min.z);
+      const useX = axis === "x" || (axis !== "z" && penX < penZ);
+      if (useX) {
+        const mid = (s.min.x + s.max.x) * 0.5;
+        if (a.pos.x < mid) a.pos.x = s.min.x - r - 0.02;
+        else a.pos.x = s.max.x + r + 0.02;
+      } else {
+        const mid = (s.min.z + s.max.z) * 0.5;
+        if (a.pos.z < mid) a.pos.z = s.min.z - r - 0.02;
+        else a.pos.z = s.max.z + r + 0.02;
+      }
+      if (!s.belt) continue;
+      const kick = Math.max(-6, Math.min(6, trackZ || 0));
+      if (kick > 0.4) a.vel.z = Math.max(a.vel.z, kick);
+      else if (kick < -0.4) a.vel.z = Math.min(a.vel.z, kick);
+      if ((a.beltCd || 0) <= world.time) {
+        a.beltCd = world.time + 1.15;
+        strike(world, a, 24, null, "belt");
+      }
+    }
+  }
+
+  function staticUnder(world, actor) {
+    const x = actor.pos.x, z = actor.pos.z, y = actor.pos.y;
+    const solids = world.solids;
+    for (let i = 0; i < solids.length; i++) {
+      const s = solids[i];
+      if (s.mover) continue;
+      if (x <= s.min.x || x >= s.max.x || z <= s.min.z || z >= s.max.z) continue;
+      if (s.max.y < y - 0.35 || s.max.y > y + 0.2) continue;
+      if (s.min.y > y) continue;
+      return true;
+    }
+    return false;
+  }
+
+  function carryPlatform(world, actors, m, prevTop, dt) {
+    const s = m.solid;
+    const top = s.max.y;
+    const dy = top - prevTop;
+    const step = Math.max(dt, 1e-4);
+    const vy = dy / step;
+    for (let i = 0; i < actors.length; i++) {
+      const a = actors[i];
+      if (!a || a.dead) continue;
+      if (a.pos.x <= s.min.x + 0.05 || a.pos.x >= s.max.x - 0.05) continue;
+      if (a.pos.z <= s.min.z + 0.05 || a.pos.z >= s.max.z - 0.05) continue;
+      if (a.pos.y < prevTop - 0.2 || a.pos.y > prevTop + 0.25) continue;
+      if (dy < 0 && staticUnder(world, a)) continue;
+      // A jump (9.4) or dodge (5.2) climbs faster than the hoist. Pulling
+      // that body back down holds it about one frame above the deck.
+      if (a.vel.y > vy + 2) continue;
+      a.pos.y = top + 0.001;
+      a.onGround = true;
+      if (dy > 0) a.vel.y = Math.max(a.vel.y, vy);
+      else a.vel.y = Math.min(a.vel.y, vy);
+    }
+  }
+
+  function placeLoad(load, x, y, z) {
+    load.group.position.set(x, y, z);
+    load.solid.min.set(x - load.hx, y - load.hy, z - load.hz);
+    load.solid.max.set(x + load.hx, y + load.hy, z + load.hz);
+  }
+
+  // The sled sits on this same x. The hitch hangs north of it so the drop
+  // lands on the floor of the bay, where a body can stand.
+  function hitchAt(load, gantry) {
+    const g = gantry.group.position;
+    placeLoad(load, g.x, load.hangY, g.z + load.hangOz);
+  }
+
+  function crushLoad(world, load, actors) {
+    const x = load.group.position.x;
+    const z = load.group.position.z;
+    const radius = 2.15;
+    for (let i = 0; i < actors.length; i++) {
+      const a = actors[i];
+      if (!a || a.dead || a.pos.y > 2.2) continue;
+      const dx = a.pos.x - x;
+      const dz = a.pos.z - z;
+      const horiz = Math.hypot(dx, dz);
+      if (horiz > radius) continue;
+      strike(world, a, 78 * (1 - horiz / radius), load.owner, "gantry");
+      const kx = horiz > 0.05 ? dx / horiz : 1;
+      const kz = horiz > 0.05 ? dz / horiz : 0;
+      a.vel.x += kx * 6.5;
+      a.vel.z += kz * 6.5;
+      if (a.vel.y < 5) a.vel.y = 5;
+    }
+  }
+
+  function tickLoad(world, gantry, dt, actors) {
+    const load = gantry.load;
+    if (!load) return;
+    if (load.attached) {
+      load.fallV = 0;
+      hitchAt(load, gantry);
+      return;
+    }
+    if (load.rest > 0) {
+      load.rest -= dt;
+      if (actors) shoveSolid(world, actors, load.solid, null, 0);
+      if (load.rest <= 0) {
+        load.attached = true;
+        load.owner = null;
+        load.fallV = 0;
+        hitchAt(load, gantry);
+      }
+      return;
+    }
+    load.fallV = Math.max(-32, load.fallV - 26 * dt);
+    let y = load.group.position.y + load.fallV * dt;
+    const landed = y <= load.hy;
+    if (landed) y = load.hy;
+    placeLoad(load, load.group.position.x, y, load.group.position.z);
+    if (landed) {
+      load.fallV = 0;
+      load.rest = 7;
+      if (actors) crushLoad(world, load, actors);
+      return;
+    }
+    if (actors) shoveSolid(world, actors, load.solid, null, 0);
+  }
+
+  // One impulse per rise, as the deck reaches the loft. Riders are still on
+  // the hold (z 20.25) when this fires; the exit step starts later.
+  function hoistLip(world, actors, top) {
+    for (let i = 0; i < actors.length; i++) {
+      const a = actors[i];
+      if (!a || a.dead) continue;
+      if (a.pos.x < -1.7 || a.pos.x > 1.7) continue;
+      if (a.pos.z < 17.7 || a.pos.z > 19.35) continue;
+      if (a.pos.y < 10.3 || a.pos.y > 11.6) continue;
+      if (a.pos.z > 19.15 && Math.abs(a.pos.y - top) < 0.5) continue;
+      strike(world, a, 44, null, "hoist");
+      a.vel.z = Math.min(a.vel.z, -7.6);
+      if (a.vel.y < 4.4) a.vel.y = 4.4;
+    }
+  }
+
+  RA.dropHitch = function (solid, owner) {
+    const load = solid && solid.hitch;
+    if (!load || !load.attached) return;
+    load.attached = false;
+    load.fallV = 0;
+    load.rest = 0;
+    load.owner = owner || null;
+  };
+
+  RA.blastHitch = function (world, pos, radius, owner) {
+    if (!world || !world.movers || !pos || !(radius > 0)) return;
+    const r2 = radius * radius;
+    for (let i = 0; i < world.movers.length; i++) {
+      const load = world.movers[i].load;
+      if (!load || !load.attached) continue;
+      const g = load.group.position;
+      const dx = g.x - pos.x, dy = g.y - pos.y, dz = g.z - pos.z;
+      if (dx * dx + dy * dy + dz * dz <= r2) RA.dropHitch(load.solid, owner);
+    }
+  };
+
+  RA.tickMovers = function (world, dt, actors) {
+    if (!world) return;
+    world.time = (world.time || 0) + dt;
+    if (world.coreGroup) world.coreGroup.rotation.y = world.time * 0.55;
+    if (!world.movers || !world.movers.length) return;
+    const t = world.time;
+    for (let i = 0; i < world.movers.length; i++) {
+      const m = world.movers[i];
+      const prevTop = m.solid.max.y;
+      const prevZ = m.group.position.z;
+      applyPose(m, t);
+      if (actors && m.carry) carryPlatform(world, actors, m, prevTop, dt);
+      if (actors && m.push) {
+        const axis = m.push === true ? null : m.push;
+        const trackZ = m.solid.belt ? (m.group.position.z - prevZ) / Math.max(dt, 1e-4) : 0;
+        shoveSolid(world, actors, m.solid, axis, trackZ);
+      }
+      // The hoist deck does not push. Its cargo is still a solid, but shoving
+      // that box sideways pins a body in the jamb. The gap there is narrower
+      // than a player.
+      if (actors && m.extras && m.push) {
+        for (let e = 0; e < m.extras.length; e++) shoveSolid(world, actors, m.extras[e].solid, null, 0);
+      }
+      if (m.name === "hoist") {
+        const top = m.solid.max.y;
+        if (top < 6) m.lipArmed = true;
+        if (actors && m.lipArmed && top > prevTop + 1e-5 && prevTop < 10.55 && top >= 10.55) {
+          m.lipArmed = false;
+          hoistLip(world, actors, top);
+        }
+      }
+      if (m.load) tickLoad(world, m, dt, actors);
+    }
+  };
+
+  function buildWarehouse(mats) {
+    const world = newWorld("warehouse", {
+      fog: 0x12141a,
+      density: 0.0065,
+      hemiSky: 0xc5d0dc,
+      hemiGround: 0x3a332c,
+      dir: 0xffe2c4,
+      dirPos: [18, 26, 8],
+      killY: -20,
+    });
+    world.group.add(RA.makeSky("warehouse"));
+
+    const wood = new THREE.MeshLambertMaterial({ color: 0x8a5a32 });
+    const woodDark = new THREE.MeshLambertMaterial({ color: 0x5c3c22 });
+    const G = 0.02, M = 6.02, L = 11.02;
+
+    function slab(mat, x0, z0, x1, z1, y) {
+      addBox(world, mat, x0, y - 0.32, z0, x1, y, z1, { tile: 4 });
+    }
+    function crate(mat, x, z, w, h, d, y0) {
+      addBox(world, mat, x - w * 0.5, y0 || 0, z - d * 0.5, x + w * 0.5, (y0 || 0) + h, z + d * 0.5, { tile: 1.1 });
+    }
+    function glow(hex, x, y, z, intensity, dist) {
+      const light = new THREE.PointLight(hex, intensity, dist, 2);
+      light.position.set(x, y, z);
+      world.group.add(light);
+    }
+
+    slab(mats.concrete, -36, -26, 36, 26, 0);
+    addBox(world, mats.darkSteel, -36, 0, -26, -35.5, 14.05, 26, { tile: 4 });
+    addBox(world, mats.darkSteel, 35.5, 0, -26, 36, 14.05, 26, { tile: 4 });
+    addBox(world, mats.darkSteel, -35.5, 0, -26, 35.5, 14.05, -25.5, { tile: 4 });
+    addBox(world, mats.darkSteel, -35.5, 0, 25.5, 35.5, 14.05, 26, { tile: 4 });
+    addBox(world, mats.darkSteel, -35.5, 13.62, -25.5, 35.5, 14.05, 25.5, { tile: 6 });
+
+    // Ground rooms. Divider walls stop at the mezzanine so the upper floor can cross them.
+    const wallX = [-14.5, -14];
+    const wallZ = [
+      [-25.5, -20.02],
+      [-15.73, -3.02],
+      [1.22, 18.48],
+      [22.52, 25.5],
+    ];
+    // Walls stop at the underside of the deck. Carried up to y 6, the wall top
+    // and the deck top were the same face and the pattern flickered along it.
+    const wallTop = 6 - 0.32;
+    for (let i = 0; i < wallZ.length; i++) {
+      addBox(world, mats.darkSteel, wallX[0], 0, wallZ[i][0], wallX[1], wallTop, wallZ[i][1], { tile: 3 });
+      addBox(world, mats.darkSteel, 14, 0, wallZ[i][0], 14.5, wallTop, wallZ[i][1], { tile: 3 });
+    }
+    addBox(world, mats.darkSteel, -35.5, 0, -8.5, -30.02, wallTop, -8, { tile: 3 });
+    addBox(world, mats.darkSteel, -25.48, 0, -8.5, -14.5, wallTop, -8, { tile: 3 });
+    addBox(world, mats.darkSteel, 14.5, 0, -8.5, 25.48, wallTop, -8, { tile: 3 });
+    addBox(world, mats.darkSteel, 30.02, 0, -8.5, 35.5, wallTop, -8, { tile: 3 });
+    addBox(world, mats.darkSteel, -35.5, 0, 16, -30.02, wallTop, 16.5, { tile: 3 });
+    addBox(world, mats.darkSteel, -25.48, 0, 16, -14.5, wallTop, 16.5, { tile: 3 });
+    addBox(world, mats.darkSteel, 14.5, 0, 16, 25.48, wallTop, 16.5, { tile: 3 });
+    addBox(world, mats.darkSteel, 30.02, 0, 16, 35.5, wallTop, 16.5, { tile: 3 });
+
+    // Mezzanine. Stairwells and the hoist shaft are left open.
+    // Stairs sit on the door centerlines (x = ±27.75) so a bot that skips the
+    // doorway node still walks straight through the opening.
+    const wsx = -29.05, wsw = 2.6, wsz = -4.2, wsd = 0.55;
+    const wsEnd = wsz + 20 * wsd;
+    slab(mats.steel, -35.5, -25.5, -14, wsz, 6);
+    slab(mats.steel, -35.5, wsEnd, -14, 25.5, 6);
+    slab(mats.steel, -26.45, wsz, -14, wsEnd, 6);
+    slab(mats.steel, -35.5, wsz, -29.05, wsEnd, 6);
+
+    const esx = 26.45, esw = 2.6, esz = -2.0;
+    const esEnd = esz + 20 * wsd;
+    slab(mats.steel, 14, -25.5, 35.5, esz, 6);
+    slab(mats.steel, 14, esEnd, 35.5, 25.5, 6);
+    slab(mats.steel, 14, esz, 26.45, esEnd, 6);
+    slab(mats.steel, 29.05, esz, 35.5, esEnd, 6);
+
+    slab(mats.steel, -14, -25.5, 14, -16, 6);
+    slab(mats.steel, -14, 16, -2.45, 25.5, 6);
+    slab(mats.steel, 2.45, 16, 14, 25.5, 6);
+    slab(mats.steel, -2.45, 16, 2.45, 19.0, 6);
+    slab(mats.steel, -2.45, 22.6, 2.45, 25.5, 6);
+    addBox(world, mats.darkSteel, -2.45, 6, 18.68, 2.45, 7.15, 19.0, { tile: 1 });
+
+    addBox(world, mats.darkSteel, -14.42, 6, -15.85, -14.02, 7.12, 15.85, { tile: 1 });
+    addBox(world, mats.darkSteel, 14.02, 6, -15.85, 14.42, 7.12, 15.85, { tile: 1 });
+
+    addStairs(world, mats.concrete, wsx, wsz, 0, 6, "+z", wsw, 0.3, wsd);
+    stairWps(world, wsx, wsz, 0, 6, "+z", wsw, 0.3, wsd);
+    addStairs(world, mats.concrete, esx, esz, 0, 6, "+z", esw, 0.3, wsd);
+    stairWps(world, esx, esz, 0, 6, "+z", esw, 0.3, wsd);
+
+    const lsx = -28.95, lsw = 2.4, lsz = 17.5, lsd = 0.46;
+    const lsSteps = Math.max(2, Math.round(5 / 0.36));
+    const lsEnd = lsz + lsSteps * lsd;
+    addStairs(world, mats.concrete, lsx, lsz, 6, 11, "+z", lsw, 0.36, lsd);
+    stairWps(world, lsx, lsz, 6, 11, "+z", lsw, 0.36, lsd);
+
+    const holeX0 = -29.05, holeX1 = -26.45;
+    // Open the loft early. A 1.72 body plus the 0.4 step-up hits a slab that
+    // still covers the upper treads (that stop was at y 8.9, z 20.8).
+    const holeZ0 = 19.4, holeZ1 = lsEnd;
+    slab(mats.concrete, -35.5, 16.2, holeX0, 25.5, 11);
+    slab(mats.concrete, holeX1, 16.2, -2.45, 25.5, 11);
+    slab(mats.concrete, holeX0, 16.2, holeX1, holeZ0, 11);
+    slab(mats.concrete, holeX0, holeZ1, holeX1, 25.5, 11);
+    slab(mats.concrete, -2.45, 16.2, 2.45, 19.4, 11);
+    slab(mats.concrete, -2.45, 22.6, 2.45, 25.5, 11);
+    slab(mats.concrete, 2.45, 16.2, 35.5, 25.5, 11);
+    addBox(world, mats.darkSteel, -35.5, 11, 16.2, 35.5, 12.15, 16.48, { tile: 1 });
+
+    // Hoist cage. The platform travels inside it; the south side stays open.
+    addBox(world, mats.darkSteel, -2.1, 0, 19.4, -1.78, 11.25, 22.13, { tile: 2 });
+    addBox(world, mats.darkSteel, 1.78, 0, 19.4, 2.1, 11.25, 22.13, { tile: 2 });
+    addBox(world, mats.darkSteel, -2.1, 0, 22.13, 2.1, 11.25, 22.45, { tile: 2 });
+    addBox(world, mats.trim, -0.4, 12.55, 20.15, 0.4, 13.15, 20.85, { solid: false });
+
+    // Belt lane. Rails keep the route beside the crate, not under it.
+    addBox(world, mats.darkSteel, -1.5, 0, -14.6, -1.22, 1.12, 14.6, { tile: 1 });
+    addBox(world, mats.darkSteel, 1.22, 0, -14.6, 1.5, 1.12, 14.6, { tile: 1 });
+    addBox(world, mats.darkSteel, -1.05, 0, -16.4, 1.05, 0.72, -15.35, { tile: 1 });
+    addBox(world, mats.emissiveOrange, -0.28, 0.72, -16.15, 0.28, 0.96, -15.55, { solid: false });
+    strip(world, mats.hazard, -1.22, 0.02, -14.6, 1.22, 0.07, -14.25);
+    strip(world, mats.hazard, -1.22, 0.02, 14.25, 1.22, 0.07, 14.6);
+    const rollerGeo = new THREE.CylinderGeometry(0.1, 0.1, 1.9, 8);
+    for (let z = -13.5; z <= 13.5; z += 1.6) {
+      const roller = new THREE.Mesh(rollerGeo, mats.steel);
+      roller.rotation.z = Math.PI / 2;
+      roller.position.set(0, 0.2, z);
+      world.group.add(roller);
+    }
+
+    const beltW = 0.45;
+    const belt = makeMover(world, {
+      name: "belt",
+      hx: 0.78, hy: 0.65, hz: 0.82,
+      push: "z",
+      navSweep: true,
+      period: Math.PI * 2 / beltW,
+      pose: function (t) {
+        return { x: 0, y: 1.07, z: Math.sin(t * beltW) * 10.5 };
+      },
+      build: function (group) {
+        const box = new THREE.Mesh(new THREE.BoxGeometry(1.56, 1.3, 1.64), wood);
+        group.add(box);
+        // Straps sit just off the crate. A band through the box shared its faces.
+        const y0 = 0.11, y1 = 0.25, gap = 0.02, thick = 0.04;
+        [[0.8, -0.82, 0.8 + thick, 0.82], [-0.8 - thick, -0.82, -0.8, 0.82]].forEach((s) => {
+          const side = new THREE.Mesh(new THREE.BoxGeometry(s[2] - s[0], y1 - y0, s[3] - s[1]), woodDark);
+          side.position.set((s[0] + s[2]) * 0.5, (y0 + y1) * 0.5, (s[1] + s[3]) * 0.5);
+          group.add(side);
+        });
+        [[-0.78, 0.84, 0.78, 0.84 + thick], [-0.78, -0.84 - thick, 0.78, -0.84]].forEach((s) => {
+          const side = new THREE.Mesh(new THREE.BoxGeometry(s[2] - s[0], y1 - y0, s[3] - s[1]), woodDark);
+          side.position.set((s[0] + s[2]) * 0.5, (y0 + y1) * 0.5, (s[1] + s[3]) * 0.5);
+          group.add(side);
+        });
+      },
+    });
+    belt.solid.belt = true;
+
+    const gantryW = 0.41;
+    const gantryZ = -16.5;
+    addBox(world, mats.darkSteel, 18.4, 4.42, gantryZ - 0.16, 31.4, 4.7, gantryZ + 0.16, { solid: false });
+    const gantry = makeMover(world, {
+      name: "gantry",
+      hx: 0.76, hy: 0.68, hz: 0.76,
+      push: "x",
+      navSweep: true,
+      period: Math.PI * 2 / gantryW,
+      pose: function (t) {
+        return { x: 25 + Math.sin(t * gantryW + 1.3) * 5.2, y: 0.84, z: gantryZ };
+      },
+      build: function (group) {
+        const box = new THREE.Mesh(new THREE.BoxGeometry(1.52, 1.36, 1.52), mats.steel);
+        group.add(box);
+        const edge = new THREE.Mesh(new THREE.BoxGeometry(1.44, 0.05, 1.44), mats.emissiveCyan);
+        edge.position.y = 0.725;
+        group.add(edge);
+        const trolley = new THREE.Mesh(new THREE.BoxGeometry(0.7, 0.26, 0.48), mats.emissiveOrange);
+        trolley.position.y = 3.28;
+        group.add(trolley);
+        const hangerL = new THREE.Mesh(new THREE.BoxGeometry(0.06, 2.5, 0.06), mats.darkSteel);
+        hangerL.position.set(-0.42, 1.95, 0);
+        group.add(hangerL);
+        const hangerR = new THREE.Mesh(new THREE.BoxGeometry(0.06, 2.5, 0.06), mats.darkSteel);
+        hangerR.position.set(0.42, 1.95, 0);
+        group.add(hangerR);
+      },
+    });
+
+    // Shoot the pin crate off the rail. It is not a child of the gantry group:
+    // applyPose would snap a falling load back onto the sled. Bottom sits at
+    // 2.63, above a standing head and above the nav body rays.
+    const hitch = {
+      attached: true,
+      fallV: 0,
+      rest: 0,
+      owner: null,
+      hx: 0.55, hy: 0.42, hz: 0.55,
+      hangY: 3.05,
+      hangOz: 2.4,
+    };
+    const hitchSolid = {
+      min: new THREE.Vector3(),
+      max: new THREE.Vector3(),
+      mover: true,
+      hitch: hitch,
+    };
+    hitch.solid = hitchSolid;
+    world.solids.push(hitchSolid);
+    const hitchGroup = new THREE.Group();
+    hitchGroup.name = "hitch";
+    const hitchBox = new THREE.Mesh(new THREE.BoxGeometry(1.1, 0.84, 1.1), mats.hazard);
+    hitchGroup.add(hitchBox);
+    const pin = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.2, 0.18), mats.emissiveOrange);
+    pin.position.y = 0.52;
+    hitchGroup.add(pin);
+    // Decorative spreader back to the trolley. Not a collider.
+    const link = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.05, 2.35), mats.darkSteel);
+    link.position.set(0, 0.5, -1.15);
+    hitchGroup.add(link);
+    world.group.add(hitchGroup);
+    hitch.group = hitchGroup;
+    gantry.load = hitch;
+    hitchAt(hitch, gantry);
+
+    const hoist = makeMover(world, {
+      name: "hoist",
+      hx: 1.5, hy: 0.12, hz: 1.35,
+      carry: true,
+      push: false,
+      period: Math.PI * 2 / 0.34,
+      pose: function (t) {
+        const top = 0.3 + 10.7 * (0.5 - 0.5 * Math.cos(t * 0.34));
+        return { x: 0, y: top - 0.12, z: 20.5 };
+      },
+      extras: [{ ox: -0.45, oy: 0.62, oz: 0.2, hx: 0.5, hy: 0.5, hz: 0.5 }],
+      build: function (group) {
+        const deck = new THREE.Mesh(new THREE.BoxGeometry(3.0, 0.24, 2.7), mats.grate);
+        group.add(deck);
+        const stripe = new THREE.Mesh(new THREE.BoxGeometry(2.7, 0.05, 0.14), mats.hazard);
+        stripe.position.set(0, 0.165, 1.2);
+        group.add(stripe);
+        const load = new THREE.Mesh(new THREE.BoxGeometry(1.0, 1.0, 1.0), mats.hazard);
+        load.position.set(-0.45, 0.62, 0.2);
+        group.add(load);
+      },
+    });
+    const cable = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.035, 1, 6), mats.darkSteel);
+    world.group.add(cable);
+    hoist.onPose = function (p) {
+      const yBot = p.y + 1.12;
+      const yTop = 12.55;
+      const len = Math.max(0.2, yTop - yBot);
+      cable.scale.y = len;
+      cable.position.set(p.x - 0.45, (yTop + yBot) * 0.5, p.z + 0.2);
+    };
+    applyPose(hoist, 0);
+
+    crate(wood, -33.6, -23.4, 1.6, 1.1, 1.3, 0);
+    crate(wood, -33.6, -23.4, 1.0, 0.85, 0.9, 1.1);
+    crate(mats.grate, -21.2, -23.3, 1.35, 1.65, 1.25, 0);
+    crate(mats.steel, -18.4, 3.2, 1.25, 0.85, 1.45, 0);
+    crate(wood, -18.4, 3.2, 0.8, 0.7, 0.8, 0.85);
+    crate(mats.grate, -33.5, 22.3, 1.05, 1.9, 0.85, 0);
+    crate(mats.hazard, 31.2, 22.5, 1.3, 1.15, 1.3, 0);
+    crate(mats.hazard, 28.2, 23.7, 2.05, 0.72, 0.85, 0);
+    crate(mats.steel, 21.6, -23.7, 1.2, 0.8, 1.05, 0);
+    crate(mats.grate, 33.7, -18.6, 1.15, 1.55, 1.0, 0);
+    crate(wood, 9.0, 3.5, 1.25, 1.0, 1.2, 0);
+    crate(wood, -9.3, -5.4, 1.15, 0.9, 1.35, 0);
+    crate(mats.steel, 9.1, 3.5, 0.7, 0.55, 0.7, 1.0);
+
+    [[11.5, 10.2], [-11.5, 10.2], [11.5, -9.6], [-11.5, -9.6]].forEach(function (p) {
+      addBox(world, mats.darkSteel, p[0] - 0.32, 0, p[1] - 0.32, p[0] + 0.32, 13.5, p[1] + 0.32, { tile: 2 });
+    });
+    for (let z = -12; z <= 12; z += 8) {
+      addBox(world, mats.trim, -13.2, 12.5, z - 0.1, 13.2, 12.78, z + 0.1, { solid: false });
+    }
+    lamp(world, -24, 6.12, -16, mats);
+    lamp(world, 24, 6.12, -16, mats);
+    lamp(world, -24, 6.12, 8, mats);
+    lamp(world, 24, 6.12, 8, mats);
+    lamp(world, 0, 13.2, 0, mats);
+    lamp(world, 0, 11.12, 24, mats);
+    glow(0xffc9a0, 0, 8.5, 0, 1.3, 30);
+    glow(0xffc9a0, -24, 4.2, -16, 0.7, 16);
+    glow(0xffc9a0, 24, 4.2, -16, 0.7, 16);
+    glow(0xc9d7e6, -24, 4.2, 18, 0.6, 16);
+    glow(0xc9d7e6, 24, 4.2, 18, 0.6, 16);
+    glow(0xffe0b0, 0, 12.2, 21, 0.8, 18);
+
+    spawn(world, -30, 0, -21, 0.5);
+    spawn(world, 30.5, 0, -23.4, 2.4);
+    spawn(world, -33.2, 0, 2, 1.1);
+    spawn(world, 33, 0, 2, -1.1);
+    spawn(world, 0, 0, -20, 0);
+    spawn(world, -26, 0, 21, 0.3);
+    spawn(world, 26, 0, 21, -0.3);
+    spawn(world, -28, 6, -20, 0.6);
+    spawn(world, 28, 6, 12, -0.5);
+    spawn(world, -33.2, 11, 22, 1.0);
+    spawn(world, 32, 11, 22, -1.0);
+    spawn(world, 0, 6, -21, 0);
+
+    pickup(world, "shock", -30, 0.42, -21);
+    pickup(world, "stinger", 33.3, 0.42, -22);
+    pickup(world, "shard", 0, 0.42, -22);
+    pickup(world, "sludge", -26, 0.42, 21);
+    pickup(world, "armor", -22, 0.45, 6);
+    pickup(world, "health", 7, 0.4, 6);
+    pickup(world, "health", 22, 0.4, 8);
+    pickup(world, "ammo", -20, 0.35, 22.4);
+    pickup(world, "ammo", 7, 0.35, -10);
+    pickup(world, "vial", -7, 0.35, 14);
+    pickup(world, "vial", 26, 6.35, 21);
+    pickup(world, "rocket", 28, 6.42, -20);
+    pickup(world, "nova", -18, 6.42, 20);
+    pickup(world, "mega", 0, 6.45, -20);
+    pickup(world, "rail", 24, 11.42, 22);
+
+    [
+      [-30, G, -21], [-22, G, -19], [-24, G, -13],
+      [-14.25, G, -17.875], [-27.75, G, -8.25],
+      [-33.2, G, 2], [-33.2, G, -6.2], [-22, G, 2], [-22, G, 6], [-24, G, 12],
+      [-14.25, G, -0.9], [-27.75, G, 16.25],
+      [-26, G, 21], [-20, G, 22.4], [-14.25, G, 20.5],
+      [-7, G, -22], [0, G, -22], [7, G, -22],
+      [-7, G, -18], [7, G, -18],
+      [-7, G, -10], [7, G, -10],
+      [-7, G, -2], [7, G, -2],
+      [-7, G, 6], [7, G, 6],
+      [-7, G, 14], [7, G, 14],
+      [-7, G, 17.6], [0, G, 17.6], [7, G, 17.6],
+      [-7, G, 21.2], [7, G, 21.2],
+      [-7, G, 24.2], [0, G, 24.2], [7, G, 24.2],
+      [14.25, G, -17.875], [27.75, G, -8.25],
+      [16.7, G, -22], [24, G, -23.2], [33.3, G, -22],
+      [16.7, G, -12], [28, G, -10.4], [33.3, G, -12.5],
+      [33, G, 2], [33, G, -4.2], [22, G, 1], [22, G, 8], [24, G, 12],
+      [14.25, G, -0.9], [27.75, G, 16.25],
+      [26, G, 21], [20, G, 22.4], [14.25, G, 20.5],
+      [-27.75, G, -5.6], [27.75, G, -3.4],
+      [-28, M, -20], [-18, M, -20], [-8, M, -20], [0, M, -20], [8, M, -20], [18, M, -20], [28, M, -20],
+      [-28, M, -12], [28, M, -12],
+      [-27.75, M, 7.7], [-24, M, 7.4], [-22, M, 0], [-20, M, 4], [-22, M, 12], [-28, M, 14], [-33, M, 20], [-18, M, 20],
+      [-8, M, 20], [-8, M, 24], [0, M, 24.2], [8, M, 24], [8, M, 20],
+      [18, M, 20], [26, M, 21], [22, M, 12], [28, M, 14],
+      [27.75, M, 10.1], [27, M, 10.2], [22, M, 2], [24, M, 6],
+      [-27.75, M, 16.9], [-24, M, 18],
+      [-33.2, L, 22], [-33.2, L, 24.55], [-27.75, L, 24.45],
+      [-24, L, 24.3], [-16, L, 22.5], [-8, L, 23.6],
+      [0, L, 24.15],
+      [8, L, 23.6], [16, L, 22.6], [21.6, L, 22], [24, L, 22], [26.4, L, 22], [32, L, 22],
+      // Hoist step-off. North of z 19.4 the shaft is open, so the rail route leaves east.
+      [0, L, 18.2], [4.6, L, 18.2],
+    ].forEach(function (p) { wp(world, p[0], p[1], p[2]); });
+
+    return world;
+  }
+
+  function buildCarrier(mats) {
+    const world = newWorld("carrier", {
+      fog: 0x070b12,
+      density: 0.0042,
+      hemiSky: 0x24344c,
+      hemiGround: 0x0c1016,
+      dir: 0xd5e2f2,
+      dirPos: [10, 22, 16],
+      killY: -12,
+    });
+    world.group.add(RA.makeSky("carrier"));
+
+    const G = 0.02, U = 5.22, DECK = 5.2, CEIL = 10.2;
+    const HX0 = -21.6, HX1 = 21.6, HZ0 = -74.4, HZ1 = 74.4;
+
+    function deck(x0, z0, x1, z1, top) {
+      addBox(world, top > 1 ? mats.steel : mats.concrete, x0, top - 0.32, z0, x1, top, z1, { tile: 4 });
+    }
+    function wallX(x0, x1, y0, y1, z0, z1, gaps, doorTop) {
+      const list = (gaps || []).slice().sort(function (p, q) { return p[0] - q[0]; });
+      let cursor = z0;
+      function seg(za, zb, ya, yb) {
+        if (zb - za > 0.02 && yb - ya > 0.02) addBox(world, mats.darkSteel, x0, ya, za, x1, yb, zb, { tile: 3 });
+      }
+      for (let i = 0; i < list.length; i++) {
+        const g0 = Math.max(list[i][0], z0);
+        const g1 = Math.min(list[i][1], z1);
+        if (g1 <= cursor) continue;
+        if (g0 > cursor) seg(cursor, g0, y0, y1);
+        seg(Math.max(g0, cursor), g1, doorTop, y1);
+        cursor = Math.max(cursor, g1);
+      }
+      if (cursor < z1) seg(cursor, z1, y0, y1);
+    }
+    function wallZ(z0, z1, y0, y1, x0, x1, gaps, doorTop) {
+      const list = (gaps || []).slice().sort(function (p, q) { return p[0] - q[0]; });
+      let cursor = x0;
+      function seg(xa, xb, ya, yb) {
+        if (xb - xa > 0.02 && yb - ya > 0.02) addBox(world, mats.darkSteel, xa, ya, z0, xb, yb, z1, { tile: 3 });
+      }
+      for (let i = 0; i < list.length; i++) {
+        const g0 = Math.max(list[i][0], x0);
+        const g1 = Math.min(list[i][1], x1);
+        if (g1 <= cursor) continue;
+        if (g0 > cursor) seg(cursor, g0, y0, y1);
+        seg(Math.max(g0, cursor), g1, doorTop, y1);
+        cursor = Math.max(cursor, g1);
+      }
+      if (cursor < x1) seg(cursor, x1, y0, y1);
+    }
+    function glow(hex, x, y, z, intensity, dist) {
+      const light = new THREE.PointLight(hex, intensity, dist, 2);
+      light.position.set(x, y, z);
+      world.group.add(light);
+    }
+
+    // Hull. The port gap is the only way off the ship. The field solid fills
+    // it at build time, so navigation never routes into space.
+    addBox(world, mats.darkSteel, -22.15, 0, HZ0, HX0, CEIL, -16, { tile: 4 });
+    addBox(world, mats.darkSteel, -22.15, 0, -2, HX0, CEIL, HZ1, { tile: 4 });
+    addBox(world, mats.darkSteel, -22.15, 3.6, -16, HX0, CEIL, -2, { tile: 3 });
+    addBox(world, mats.darkSteel, HX1, 0, HZ0, 22.15, CEIL, HZ1, { tile: 4 });
+    addBox(world, mats.darkSteel, -22.15, 0, -75, 22.15, CEIL, HZ0, { tile: 4 });
+    addBox(world, mats.darkSteel, -22.15, 0, HZ1, 22.15, 7.6, 75, { tile: 4 });
+    addBox(world, mats.darkSteel, -22.15, 8.6, HZ1, 22.15, CEIL, 75, { tile: 3 });
+    addBox(world, mats.darkSteel, -22.15, 7.6, HZ1, -14, 8.6, 75, { tile: 2 });
+    addBox(world, mats.darkSteel, 14, 7.6, HZ1, 22.15, 8.6, 75, { tile: 2 });
+    addBox(world, mats.glass, -13.2, 7.72, 74.55, 13.2, 8.48, 74.82, { solid: false });
+    addBox(world, mats.darkSteel, HX0, CEIL, HZ0, HX1, 10.55, HZ1, { tile: 6 });
+    strip(world, mats.emissiveCyan, -22.28, 6.85, -68, -22.18, 7.02, 68);
+    strip(world, mats.emissiveCyan, 22.18, 6.85, -68, 22.28, 7.02, 68);
+    addBox(world, mats.darkSteel, -15.4, 2.4, -76.3, -9.4, 6.6, -75.04, { solid: false, tile: 2 });
+    addBox(world, mats.emissiveOrange, -14.3, 3.15, -76.55, -10.5, 5.85, -75.08, { solid: false });
+    addBox(world, mats.darkSteel, 9.4, 2.4, -76.3, 15.4, 6.6, -75.04, { solid: false, tile: 2 });
+    addBox(world, mats.emissiveOrange, 10.5, 3.15, -76.55, 14.3, 5.85, -75.08, { solid: false });
+    addBox(world, mats.darkSteel, -4.2, 2.8, -76.15, 4.2, 5.4, -75.06, { solid: false, tile: 2 });
+    addBox(world, mats.emissiveOrange, -2.4, 3.35, -76.4, 2.4, 4.85, -75.12, { solid: false });
+    addBox(world, mats.darkSteel, -8.5, 1.15, 75.04, 8.5, 6.55, 76.35, { solid: false, tile: 2 });
+    addBox(world, mats.darkSteel, -14.6, 8.68, 75.04, 14.6, 9.85, 75.85, { solid: false, tile: 2 });
+    [-62, -44, -24, 10, 32, 52, 68].forEach(function (z) {
+      addBox(world, mats.trim, -22.62, 0.35, z - 0.2, -22.2, 6.55, z + 0.2, { solid: false, tile: 1 });
+      addBox(world, mats.trim, -22.62, 7.25, z - 0.2, -22.2, 10.72, z + 0.2, { solid: false, tile: 1 });
+      addBox(world, mats.trim, 22.2, 0.35, z - 0.2, 22.62, 6.55, z + 0.2, { solid: false, tile: 1 });
+      addBox(world, mats.trim, 22.2, 7.25, z - 0.2, 22.62, 10.72, z + 0.2, { solid: false, tile: 1 });
+      addBox(world, mats.trim, -22.3, 10.62, z - 0.22, 22.3, 11.15, z + 0.22, { solid: false, tile: 1 });
+    });
+    [[-50, 4.6], [-18, 5.2], [22, 4.8], [44, 5.4]].forEach(function (p) {
+      addBox(world, mats.emissiveCyan, -22.48, p[1], p[0] - 0.9, -22.2, p[1] + 0.7, p[0] + 0.9, { solid: false });
+      addBox(world, mats.emissiveCyan, 22.2, p[1], p[0] - 0.9, 22.48, p[1] + 0.7, p[0] + 0.9, { solid: false });
+    });
+    addBox(world, mats.darkSteel, -0.55, 10.6, -68, 0.55, 11.45, 68, { solid: false, tile: 2 });
+
+    deck(HX0, HZ0, HX1, -66, 0);
+    deck(HX0, -66, -4.5, -54, 0);
+    deck(4.5, -66, HX1, -54, 0);
+    // The hazard stripes mark this rectangle. The deck continues through it.
+    deck(-4.5, -66, 4.5, -54, 0);
+    deck(HX0, -54, HX1, HZ1, 0);
+
+    // Upper deck. Holes are the stair footprints. Each last tread ends on the
+    // deck edge, so the two tops are the same height and do not share a face.
+    deck(HX0, -43.6, HX1, -41.7, DECK);
+    deck(HX0, -41.7, -8.2, -32.9, DECK);
+    deck(-5.4, -41.7, HX1, -32.9, DECK);
+    deck(HX0, -32.9, HX1, 18, DECK);
+    deck(HX0, 18, 5.4, 26.8, DECK);
+    deck(8.2, 18, HX1, 26.8, DECK);
+    deck(HX0, 26.8, HX1, 58, DECK);
+    deck(HX0, 58, -1.6, 66.8, DECK);
+    deck(1.6, 58, HX1, 66.8, DECK);
+    deck(HX0, 66.8, HX1, HZ1, DECK);
+
+    wallZ(-44, -43.6, 0, CEIL, HX0, HX1, [[-2.2, 2.2]], 3.6);
+    wallX(-2.6, -2.2, 0, 4.88, -43.6, 58, [[-43.6, -40], [-38, -34], [-12, -8], [-2, 2], [16, 20], [42, 46]], 3.4);
+    wallX(2.2, 2.6, 0, 4.88, -43.6, 58, [[-38, -34], [-14, -10], [16, 28], [42, 46]], 3.4);
+    wallZ(-22.4, -22, 0, 4.88, HX0, -2.6, [[-17, -13]], 3.4);
+    wallZ(-22.4, -22, 0, 4.88, 2.6, HX1, [[13, 17]], 3.4);
+    wallZ(2, 2.4, 0, 4.88, HX0, -2.6, [[-16, -10], [-7.2, -3.2]], 3.4);
+    wallZ(2, 2.4, 0, 4.88, 2.6, HX1, [[12, 16]], 3.4);
+    wallZ(30, 30.4, 0, 4.88, HX0, -2.6, [[-16, -12]], 3.4);
+    wallZ(30, 30.4, 0, 4.88, 2.6, HX1, [[12, 16]], 3.4);
+    wallZ(58, 58.4, 0, 4.88, HX0, -2.6, [[-16, -12]], 3.4);
+    wallZ(58, 58.4, 0, 4.88, 2.6, HX1, [[12, 16]], 3.4);
+    wallX(-8.6, -8.2, 0, 4.88, -22, 2, [[-13, -9]], 3.4);
+    wallZ(-16.4, -16, 0, 4.88, -8.2, -2.6, [], 4.88);
+    wallZ(-4, -3.6, 0, 4.88, -8.2, -2.6, [[-6.6, -3.4]], 3.4);
+    wallX(-2.6, -2.2, DECK, CEIL, -34.8, 50.4, [[-34.8, -24], [-4, 0], [20, 24]], 8.6);
+    wallX(2.2, 2.6, DECK, CEIL, -34.8, 50.4, [[-28, -24], [2, 6], [16, 28], [32, 36]], 8.6);
+    wallZ(50.4, 50.8, DECK, CEIL, HX0, HX1, [[-5, 5]], 8.6);
+
+    addStairs(world, mats.steel, -8.2, -41.7, 0, DECK, "+z", 2.8, 0.325, 0.55);
+    stairWps(world, -8.2, -41.7, 0, DECK, "+z", 2.8, 0.325, 0.55);
+    addStairs(world, mats.steel, 5.4, 18, 0, DECK, "+z", 2.8, 0.325, 0.55);
+    stairWps(world, 5.4, 18, 0, DECK, "+z", 2.8, 0.325, 0.55);
+    addStairs(world, mats.steel, -1.6, 58, 0, DECK, "+z", 3.2, 0.325, 0.55);
+    stairWps(world, -1.6, 58, 0, DECK, "+z", 3.2, 0.325, 0.55);
+
+    // Reactor. The deck is solid past the warning line. The volume burns, and it is not a wall.
+    world.core = [{
+      min: new THREE.Vector3(-3.4, -8, -64.8),
+      max: new THREE.Vector3(3.4, 3.2, -55.2),
+    }];
+    const coreGroup = new THREE.Group();
+    // Heart bottom is local -2.35. This plants that bottom on the deck.
+    coreGroup.position.set(0, 2.4, -60);
+    const column = new THREE.Mesh(new THREE.CylinderGeometry(0.55, 0.85, 4.4, 12), mats.emissiveOrange);
+    coreGroup.add(column);
+    const ring = new THREE.Mesh(new THREE.TorusGeometry(1.55, 0.07, 6, 18), mats.emissiveGold);
+    ring.rotation.x = Math.PI / 2;
+    ring.position.y = 0.2;
+    coreGroup.add(ring);
+    const ringB = new THREE.Mesh(new THREE.TorusGeometry(2.15, 0.05, 6, 18), mats.emissiveOrange);
+    ringB.rotation.x = Math.PI / 2;
+    ringB.position.y = 1.1;
+    coreGroup.add(ringB);
+    const ringC = new THREE.Mesh(new THREE.TorusGeometry(1.15, 0.045, 6, 16), mats.emissiveGold);
+    ringC.rotation.x = Math.PI / 2;
+    ringC.position.y = 2.05;
+    coreGroup.add(ringC);
+    const heart = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.22, 5.4, 8), mats.emissiveGold);
+    heart.position.y = 0.35;
+    coreGroup.add(heart);
+    for (let i = 0; i < 8; i++) {
+      const a = (i / 8) * Math.PI * 2;
+      const rod = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.04, 5.1, 6), mats.darkSteel);
+      rod.position.set(Math.cos(a) * 1.32, 0.35, Math.sin(a) * 1.32);
+      coreGroup.add(rod);
+    }
+    world.group.add(coreGroup);
+    world.coreGroup = coreGroup;
+    strip(world, mats.hazard, -5.15, 0.02, -66, -4.5, 0.08, -54);
+    strip(world, mats.hazard, 4.5, 0.02, -66, 5.15, 0.08, -54);
+    strip(world, mats.hazard, -4.5, 0.02, -66, 4.5, 0.08, -65.2);
+    strip(world, mats.hazard, -4.5, 0.02, -54.8, 4.5, 0.08, -54);
+    addBox(world, mats.darkSteel, -14.6, 0, -74.15, -10.2, 3.3, -72.35, { tile: 2 });
+    addBox(world, mats.emissiveOrange, -13.7, 1.05, -74.28, -11.1, 2.65, -74.05, { solid: false });
+    addBox(world, mats.darkSteel, 10.2, 0, -74.15, 14.6, 3.3, -72.35, { tile: 2 });
+    addBox(world, mats.emissiveOrange, 11.1, 1.05, -74.28, 13.7, 2.65, -74.05, { solid: false });
+    glow(0xff6a22, 0, 2.4, -60, 6, 20);
+    glow(0xffb080, -16, 3.2, -58, 0.7, 14);
+    glow(0xffb080, 16, 3.2, -58, 0.7, 14);
+
+    // Shuttle, nose toward the port door. Lanes stay open on both sides.
+    addBox(world, mats.steel, -19.4, 0.45, -11.5, -11.4, 2.2, -8.5, { tile: 2 });
+    addBox(world, mats.darkSteel, -20.3, 0.75, -10.7, -19.4, 1.85, -9.3, { tile: 1.5 });
+    addBox(world, mats.glass, -17.4, 2.24, -10.7, -14.0, 2.58, -9.3, { solid: false });
+    addBox(world, mats.darkSteel, -19.05, 0.04, -11.28, -11.75, 0.4, -10.98, { tile: 1 });
+    addBox(world, mats.darkSteel, -19.05, 0.04, -9.02, -11.75, 0.4, -8.72, { tile: 1 });
+    addBox(world, mats.steel, -15.2, 2.26, -10.22, -14.5, 3.15, -9.78, { solid: false, tile: 1 });
+    addBox(world, mats.emissiveCyan, -17.55, 2.6, -10.15, -13.85, 2.74, -9.85, { solid: false });
+    addBox(world, mats.emissiveOrange, -11.38, 1.05, -10.55, -11.22, 1.72, -9.45, { solid: false });
+    strip(world, mats.hazard, -21.55, 0.02, -15.7, -20.5, 0.08, -2.3);
+    glow(0x88c4ff, -15, 3.4, -10, 0.8, 16);
+
+    const fieldMat = new THREE.MeshBasicMaterial({
+      color: 0x5ce8ff,
+      transparent: true,
+      opacity: 0.5,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+    });
+    const fieldMesh = new THREE.Mesh(new THREE.BoxGeometry(0.41, 3.4, 13.7), fieldMat);
+    fieldMesh.position.set(-21.875, 1.78, -9);
+    world.group.add(fieldMesh);
+    const fieldSolid = {
+      min: new THREE.Vector3(-22.15, 0, -16),
+      max: new THREE.Vector3(-21.6, 3.6, -2),
+    };
+    world.solids.push(fieldSolid);
+
+    addBox(world, mats.darkSteel, -6.3, 0, -15.95, -4.3, 0.82, -15.05, { tile: 1.2 });
+    addBox(world, mats.emissiveCyan, -6.05, 0.85, -15.85, -4.55, 1.55, -15.15);
+    world.solids[world.solids.length - 1].fieldSwitch = true;
+    strip(world, mats.emissiveOrange, -5.9, 0.32, -15.02, -4.7, 0.7, -14.9);
+    world.field = {
+      down: false,
+      solid: fieldSolid,
+      mesh: fieldMesh,
+      mat: fieldMat,
+      sw: { x: -5.3, y: 1.15, z: -15.5 },
+      // Stand point in front of the button. It stays inside the 1.8 m use radius.
+      use: new THREE.Vector3(-5.3, 0.02, -13.8),
+      bay: { min: { x: -30, y: -1.5, z: -21.95 }, max: { x: -8.65, y: 4.7, z: 1.95 } },
+      plane: -22.2,
+      door: { z0: -16, z1: -2 },
+    };
+
+    addBox(world, mats.steel, -21.15, DECK, -32.2, -18.5, 5.9, -30.4, { tile: 1.2 });
+    addBox(world, mats.steel, -21.15, DECK, -12.2, -18.5, 5.9, -10.4, { tile: 1.2 });
+    addBox(world, mats.steel, 18.5, DECK, -32.2, 21.15, 5.9, -30.4, { tile: 1.2 });
+    addBox(world, mats.steel, 18.5, DECK, 8.4, 21.15, 5.9, 10.2, { tile: 1.2 });
+    addBox(world, mats.darkSteel, -1.5, DECK, 71.3, 1.5, 6.35, 72.7, { tile: 1.2 });
+    addBox(world, mats.emissiveCyan, -1.15, 6.38, 71.5, 1.15, 6.5, 72.4, { solid: false });
+
+    function crate(x, z, w, h, d) {
+      addBox(world, mats.steel, x - w * 0.5, 0, z - d * 0.5, x + w * 0.5, h, z + d * 0.5, { tile: 1.1 });
+    }
+    crate(-20.2, -30, 1.5, 1.2, 1.3);
+    crate(20.2, -30, 1.5, 1.1, 1.3);
+    crate(-20.4, 8, 1.4, 1.25, 1.2);
+    crate(20.2, 8.5, 1.35, 1.4, 1.15);
+    crate(-19.8, 40, 1.5, 1.05, 1.4);
+    crate(19.6, 40, 1.4, 1.2, 1.3);
+    crate(19.4, -18, 1.3, 0.9, 1.2);
+
+    lamp(world, 0, 4.5, -30, mats);
+    lamp(world, 0, 4.5, 0, mats);
+    lamp(world, 0, 4.5, 30, mats);
+    lamp(world, 0, 9.7, -20, mats);
+    lamp(world, 0, 9.7, 20, mats);
+    lamp(world, 0, 9.7, 66, mats);
+    lamp(world, -15, 4.2, -18, mats);
+    glow(0x9ecbff, 0, 8.2, 68, 1.1, 22);
+    glow(0xffe0b0, 0, 3.2, 0, 0.45, 18);
+    glow(0xffe0b0, 0, 7.6, 10, 0.4, 16);
+
+    // Dressing sits on the walls and in the corners. The spine, doors, and
+    // stair aprons stay clear so the existing routes still join.
+    function furn(mat, x0, y0, z0, x1, y1, z1, opt) {
+      addBox(world, mat, x0, y0, z0, x1, y1, z1, opt || { tile: 1.2 });
+    }
+    function doorHead(x0, x1, z0, z1, y) {
+      furn(mats.trim, x0, y, z0, x1, y + 0.26, z1, { tile: 1 });
+      const xa = Math.min(x0, x1), xb = Math.max(x0, x1);
+      const za = Math.min(z0, z1), zb = Math.max(z0, z1);
+      const ix = Math.min(0.08, (xb - xa) * 0.18);
+      const iz = Math.min(0.1, (zb - za) * 0.18);
+      furn(mats.emissiveCyan, xa + ix, y - 0.07, za + iz, xb - ix, y - 0.02, zb - iz, { solid: false });
+    }
+    [
+      [-38, -34], [-12, -8], [-2, 2], [16, 20], [42, 46], [-43.4, -40.2],
+    ].forEach(function (g) {
+      doorHead(-2.96, -2.64, g[0] + 0.15, g[1] - 0.15, 3.04);
+      doorHead(-2.16, -1.86, g[0] + 0.15, g[1] - 0.15, 3.04);
+    });
+    [
+      [-38, -34], [-14, -10], [16, 28], [42, 46],
+    ].forEach(function (g) {
+      doorHead(2.64, 2.96, g[0] + 0.15, g[1] - 0.15, 3.04);
+      doorHead(1.86, 2.16, g[0] + 0.15, g[1] - 0.15, 3.04);
+    });
+    [
+      [-34.6, -24.2], [-4, 0], [20, 24],
+    ].forEach(function (g) {
+      doorHead(-2.96, -2.64, g[0] + 0.15, g[1] - 0.15, 8.24);
+      doorHead(-2.16, -1.86, g[0] + 0.15, g[1] - 0.15, 8.24);
+    });
+    [
+      [-28, -24], [2, 6], [16, 28], [32, 36],
+    ].forEach(function (g) {
+      doorHead(2.64, 2.96, g[0] + 0.15, g[1] - 0.15, 8.24);
+      doorHead(1.86, 2.16, g[0] + 0.15, g[1] - 0.15, 8.24);
+    });
+    [
+      [-22.72, -22.36, -16.8, -13.2], [-22.04, -21.68, -16.8, -13.2],
+      [-22.72, -22.36, 13.2, 16.8], [-22.04, -21.68, 13.2, 16.8],
+      [1.68, 2.06, -15.8, -10.2], [2.34, 2.72, -15.8, -10.2],
+      [1.68, 2.06, -6.9, -3.5], [2.34, 2.72, -6.9, -3.5],
+      [1.68, 2.06, 12.2, 15.8], [2.34, 2.72, 12.2, 15.8],
+      [29.68, 30.06, -15.8, -12.2], [30.34, 30.72, -15.8, -12.2],
+      [29.68, 30.06, 12.2, 15.8], [30.34, 30.72, 12.2, 15.8],
+      [57.68, 58.06, -15.8, -12.2], [58.34, 58.72, -15.8, -12.2],
+      [57.68, 58.06, 12.2, 15.8], [58.34, 58.72, 12.2, 15.8],
+    ].forEach(function (g) { doorHead(g[2], g[3], g[0], g[1], 3.04); });
+    doorHead(-4.85, 4.85, 50.08, 50.46, 8.24);
+    doorHead(-4.85, 4.85, 50.74, 51.12, 8.24);
+
+    [-71, -60, -46, -36, -28, 8, 16, 22, 31.4, 42, 48, 60, 71].forEach(function (z) {
+      furn(mats.trim, -21.55, 0, z - 0.16, -21.22, 3.15, z + 0.16, { tile: 1 });
+      furn(mats.trim, 21.22, 0, z - 0.16, 21.55, 3.15, z + 0.16, { tile: 1 });
+    });
+    [-40, -20, 2, 18, 30, 46, 64, 72].forEach(function (z) {
+      furn(mats.trim, -21.55, DECK, z - 0.16, -21.22, 8.15, z + 0.16, { tile: 1 });
+      furn(mats.trim, 21.22, DECK, z - 0.16, 21.55, 8.15, z + 0.16, { tile: 1 });
+    });
+
+    // Coolant tanks and the pipes that feed the core. The run stays above head height.
+    [[-1, -67.6, 2.45], [-1, -51.5, 1.85], [1, -67.6, 2.45], [1, -51.5, 1.85]].forEach(function (t) {
+      const x0 = t[0] < 0 ? -21.2 : 19.35;
+      const x1 = t[0] < 0 ? -19.35 : 21.2;
+      furn(mats.darkSteel, x0, 0, t[1] - 0.78, x1, t[2], t[1] + 0.78, { tile: 1.4 });
+      furn(mats.emissiveOrange, (x0 + x1) * 0.5 - 0.28, t[2] + 0.04, t[1] - 0.28, (x0 + x1) * 0.5 + 0.28, t[2] + 0.22, t[1] + 0.28, { solid: false });
+      const px0 = t[0] < 0 ? -19.3 : 5.5;
+      const px1 = t[0] < 0 ? -5.5 : 19.3;
+      furn(mats.darkSteel, px0, 4.5, t[1] - 0.14, px1, 4.78, t[1] + 0.14, { tile: 1 });
+      furn(mats.darkSteel, (x0 + x1) * 0.5 - 0.14, t[2] + 0.06, t[1] - 0.14, (x0 + x1) * 0.5 + 0.14, 4.46, t[1] + 0.14, { tile: 1 });
+    });
+    [[-3.2, -67.35], [-1.05, -67.35], [1.05, -67.35], [3.2, -67.35],
+      [-3.2, -53.15], [-1.05, -53.15], [1.05, -53.15], [3.2, -53.15],
+      [-5.55, -64], [-5.55, -60], [-5.55, -56], [5.55, -64], [5.55, -60], [5.55, -56],
+    ].forEach(function (p) {
+      furn(mats.trim, p[0] - 0.1, 0, p[1] - 0.1, p[0] + 0.1, 1.02, p[1] + 0.1, { tile: 1 });
+      furn(mats.emissiveOrange, p[0] - 0.06, 1.06, p[1] - 0.06, p[0] + 0.06, 1.18, p[1] + 0.06, { solid: false });
+    });
+
+    // Aft stores, galley, cargo, forward bays.
+    furn(mats.steel, -21.25, 0, -41.1, -19.15, 1.85, -39.05, { tile: 1.1 });
+    furn(mats.steel, -21.25, 0, -27.15, -19.15, 1.55, -25.05, { tile: 1.1 });
+    furn(mats.steel, 19.15, 0, -41.1, 21.25, 1.7, -39.05, { tile: 1.1 });
+    furn(mats.steel, 19.15, 0, -27.15, 21.25, 1.45, -25.05, { tile: 1.1 });
+    furn(mats.darkSteel, 19.55, 0, -15.6, 21.35, 1.05, -11.15, { tile: 1.2 });
+    furn(mats.emissiveCyan, 19.7, 1.08, -14.7, 21.2, 1.42, -12.05, { solid: false });
+    furn(mats.steel, 16.45, 0, -16.55, 18.15, 0.78, -14.85, { tile: 1.1 });
+    furn(mats.steel, 8.4, 0, -5.55, 10.7, 0.78, -3.95, { tile: 1.1 });
+    furn(mats.steel, -21.25, 0, 13.15, -19.35, 1.35, 15.45, { tile: 1.1 });
+    furn(mats.steel, -21.25, 0, 25.15, -19.35, 1.65, 27.55, { tile: 1.1 });
+    furn(mats.steel, 19.35, 0, 13.05, 21.25, 1.4, 15.35, { tile: 1.1 });
+    furn(mats.steel, 19.35, 0, 25.9, 21.25, 1.15, 28.15, { tile: 1.1 });
+    furn(mats.steel, -21.25, 0, 33.45, -19.05, 0.55, 35.15, { tile: 1.1 });
+    furn(mats.steel, -21.25, 0, 36.35, -19.05, 0.55, 38.05, { tile: 1.1 });
+    furn(mats.emissiveCyan, -21.42, 1.35, 34.1, -21.22, 1.95, 37.4, { solid: false });
+    furn(mats.darkSteel, 19.25, 0, 33.7, 21.35, 2.35, 35.9, { tile: 1.1 });
+    furn(mats.darkSteel, 19.25, 0, 47.8, 21.35, 2.15, 50.05, { tile: 1.1 });
+    furn(mats.steel, -21.2, 0, 62.15, -19.45, 1.15, 63.85, { tile: 1.1 });
+    furn(mats.steel, 19.45, 0, 62.15, 21.2, 1.15, 63.85, { tile: 1.1 });
+
+    // Crew lockers and a cabin table on the upper deck.
+    furn(mats.darkSteel, -21.2, DECK, -28.85, -19.25, 7.35, -27.05, { tile: 1.1 });
+    furn(mats.darkSteel, -21.2, DECK, -9.15, -19.25, 7.15, -7.35, { tile: 1.1 });
+    furn(mats.darkSteel, 19.25, DECK, -28.85, 21.2, 7.35, -27.05, { tile: 1.1 });
+    furn(mats.darkSteel, 19.25, DECK, 4.95, 21.2, 7.2, 6.75, { tile: 1.1 });
+    furn(mats.emissiveCyan, -19.22, 5.85, -28.55, -19.1, 6.85, -27.35, { solid: false });
+    furn(mats.emissiveCyan, 19.1, 5.85, 5.25, 19.22, 6.85, 6.45, { solid: false });
+    furn(mats.steel, -16.85, DECK, -20.15, -15.15, 6.02, -18.55, { tile: 1.1 });
+
+    // Command chairs and the side boards. The flag stays on the open deck.
+    furn(mats.darkSteel, -6.15, DECK, 66.25, -4.85, 6.05, 67.35, { tile: 1 });
+    furn(mats.darkSteel, -6.05, 6.05, 66.35, -4.95, 6.85, 66.7, { tile: 1 });
+    furn(mats.darkSteel, 4.85, DECK, 66.25, 6.15, 6.05, 67.35, { tile: 1 });
+    furn(mats.darkSteel, 4.95, 6.05, 66.35, 6.05, 6.85, 66.7, { tile: 1 });
+    furn(mats.darkSteel, -21.2, DECK, 66.4, -18.95, 6.45, 68.7, { tile: 1.2 });
+    furn(mats.emissiveCyan, -20.9, 6.48, 66.7, -19.25, 6.66, 68.35, { solid: false });
+    furn(mats.darkSteel, 18.95, DECK, 66.4, 21.2, 6.45, 68.7, { tile: 1.2 });
+    furn(mats.emissiveCyan, 19.25, 6.48, 66.7, 20.9, 6.66, 68.35, { solid: false });
+    [[-7.2, 7.55, 72.2], [7.2, 7.55, 72.2], [-10.5, 8.15, 74.15], [10.5, 8.15, 74.15]].forEach(function (m) {
+      furn(mats.trim, m[0] - 0.08, 7.62, 74.22, m[0] + 0.08, 8.58, 74.4, { solid: false, tile: 1 });
+    });
+
+    // Shuttle bay cabinets, the crane, and the control-room screen.
+    furn(mats.darkSteel, -21.3, 0, -20.15, -19.55, 1.7, -18.95, { tile: 1.1 });
+    furn(mats.darkSteel, -21.3, 0, -0.85, -19.55, 1.55, 0.35, { tile: 1.1 });
+    furn(mats.darkSteel, -20.4, 3.85, -10.25, -9.15, 4.12, -9.75, { tile: 1 });
+    furn(mats.emissiveCyan, -16.4, 3.52, -10.12, -15.5, 3.78, -9.88, { solid: false });
+    furn(mats.emissiveCyan, -13.2, 3.52, -10.12, -12.3, 3.78, -9.88, { solid: false });
+    furn(mats.darkSteel, -7.85, 1.15, -16.08, -6.85, 2.35, -15.58, { tile: 1 });
+    furn(mats.emissiveCyan, -7.7, 1.35, -15.55, -7.0, 2.15, -15.42, { solid: false });
+
+    [-30.5, -16.5, 8.5, 22.5, 38.5, 50.5].forEach(function (z) {
+      furn(mats.darkSteel, -2.94, 1.4, z - 0.7, -2.62, 2.2, z + 0.7, { tile: 1 });
+      furn(mats.emissiveCyan, -2.9, 1.55, z - 0.5, -2.78, 2.05, z + 0.5, { solid: false });
+    });
+    [-30.5, -6.5, 12.5, 38.5].forEach(function (z) {
+      furn(mats.darkSteel, 2.62, 1.4, z - 0.7, 2.94, 2.2, z + 0.7, { tile: 1 });
+      furn(mats.emissiveCyan, 2.78, 1.55, z - 0.5, 2.9, 2.05, z + 0.5, { solid: false });
+    });
+    [-18, 14, 40].forEach(function (z) {
+      furn(mats.darkSteel, -2.94, 6.55, z - 0.65, -2.62, 7.35, z + 0.65, { tile: 1 });
+      furn(mats.emissiveCyan, -2.9, 6.7, z - 0.45, -2.78, 7.2, z + 0.45, { solid: false });
+      furn(mats.darkSteel, 2.62, 6.55, z - 0.65, 2.94, 7.35, z + 0.65, { tile: 1 });
+      furn(mats.emissiveCyan, 2.78, 6.7, z - 0.45, 2.9, 7.2, z + 0.45, { solid: false });
+    });
+
+    for (let z = -40; z <= 44; z += 12) {
+      furn(mats.darkSteel, -1.38, 4.4, z, -1.02, 4.72, z + 8.6, { tile: 1 });
+      furn(mats.darkSteel, 1.02, 4.4, z, 1.38, 4.72, z + 8.6, { tile: 1 });
+      furn(mats.trim, -1.55, 4.32, z + 8.6, -0.85, 4.8, z + 8.95, { tile: 1 });
+      furn(mats.trim, 0.85, 4.32, z + 8.6, 1.55, 4.8, z + 8.95, { tile: 1 });
+      furn(mats.emissiveGold, -0.22, 4.08, z + 8.68, 0.22, 4.28, z + 8.88, { solid: false });
+    }
+    for (let z = -28; z <= 40; z += 14) {
+      furn(mats.darkSteel, -1.28, 8.85, z, -0.96, 9.18, z + 10, { tile: 1 });
+      furn(mats.darkSteel, 0.96, 8.85, z, 1.28, 9.18, z + 10, { tile: 1 });
+    }
+
+    glow(0xffe0b0, -16, 3.3, -32, 0.35, 14);
+    glow(0xffe0b0, 16, 3.3, -12, 0.4, 16);
+    glow(0xffe0b0, -16, 3.3, 16, 0.32, 16);
+    glow(0xffe0b0, 16, 3.3, 22, 0.32, 16);
+    glow(0xffe0b0, -16, 3.3, 46, 0.32, 16);
+    glow(0xffe0b0, 16, 3.3, 46, 0.32, 16);
+    glow(0xffb080, -20, 2.4, -62, 0.55, 12);
+    glow(0xffb080, 20, 2.4, -62, 0.55, 12);
+    glow(0x9ecbff, 0, 8.5, -8, 0.4, 18);
+    glow(0x9ecbff, 0, 8.5, 38, 0.38, 18);
+
+    spawn(world, -8, 0, -70, 0.4);
+    spawn(world, 8, 0, -70, -0.4);
+    spawn(world, -16, 0, -58, 1.2);
+    spawn(world, 16, 0, -50, -1);
+    spawn(world, 4, 0, -48, 0.2);
+    spawn(world, -15, 0, -18, 0.6);
+    spawn(world, -15, 0, 0, -0.4);
+    spawn(world, 16, 0, -6, 2.8);
+    spawn(world, -16, 0, 18, 0.8);
+    spawn(world, 16, 0, 18, -0.8);
+    spawn(world, 0, 0, 36, 0);
+    spawn(world, -14, 0, 48, 0.4);
+    spawn(world, 14, 0, 48, -0.4);
+    spawn(world, 0, 0, 70, 3.14);
+    spawn(world, -14, 5.2, -26, 0.2);
+    spawn(world, 14, 5.2, 4, -0.3);
+    spawn(world, 0, 5.2, 42, 0);
+    spawn(world, 8, 5.2, 70, -0.6);
+    spawn(world, -8, 5.2, 70, 0.6);
+    spawn(world, 16, 5.2, 62, 1.4);
+
+    pickup(world, "health", -10, 0.4, -60);
+    pickup(world, "armor", 10, 0.4, -60);
+    pickup(world, "shock", -16, 0.42, -48);
+    pickup(world, "rocket", 16, 0.42, -48);
+    pickup(world, "mega", 0, 0.45, -46);
+    pickup(world, "ammo", 0, 0.35, -10);
+    pickup(world, "vial", -18, 0.35, -4);
+    pickup(world, "stinger", 16, 0.42, -8);
+    pickup(world, "shard", -16, 0.42, 16);
+    pickup(world, "sludge", 18, 0.42, 22);
+    pickup(world, "health", -18, 0.4, 44);
+    pickup(world, "armor", 18, 0.4, 44);
+    pickup(world, "ammo", 0, 0.35, 52);
+    pickup(world, "nova", 0, 5.62, -16);
+    pickup(world, "rail", -12, 5.62, 64);
+    pickup(world, "health", 14, 5.4, -26);
+    pickup(world, "armor", -14, 5.4, 22);
+    pickup(world, "vial", -8, 5.35, 70);
+
+    [
+      [-16, -70], [-8, -70], [0, -70], [8, -70], [16, -70],
+      [-16, -60], [-10, -60], [10, -60], [16, -60],
+      [-16, -50], [-8, -50], [0, -48], [8, -50], [16, -50],
+      [0, -45.2], [0, -42.6],
+      [-6.8, -42.6], [-9.2, -42.7], [-4.6, -42.7], [-12, -40],
+      [6.8, 17], [0, 18], [0, 57.2],
+      [-14, -36], [-18, -48],
+      [-15, -24], [-15, -21.2], [-15, -18], [-12, -18],
+      [-15, -4], [-15, 0], [-10.5, -12.4], [-10.5, -7.6],
+      [-5.3, -13.8], [-5.3, -11], [-5.3, -10], [-5.2, -1],
+      [-5.2, 1.2], [-5.2, 3.2], [-5.2, 8],
+      [14, -36], [18, -48], [15, -24], [15, -21.2],
+      [14, -12], [18, -4], [14, 0], [14, 1.2], [14, 3.2],
+      [-14, 1.2], [-14, 3.2], [-14, 12], [-18, 22],
+      [14, 12], [18, 22],
+      [-14, 29.2], [-14, 31.2], [14, 29.2], [14, 31.2],
+      [-14, 44], [-18, 52], [14, 44], [18, 52],
+      [-14, 57.2], [-14, 59.2], [14, 57.2], [14, 59.2],
+      [-6, 56], [6, 56], [-8, 66], [8, 66], [-10, 72], [10, 72],
+      [4.6, 18.3], [9, 18.3], [-3, 59.2], [3, 59.2],
+      [0, -38], [0, -30], [0, -22], [0, -14], [0, -10], [0, -6],
+      [0, 0], [0, 8], [0, 16], [0, 24], [0, 36], [0, 44], [0, 52], [0, 56], [0, 70],
+    ].forEach(function (p) { wp(world, p[0], G, p[1]); });
+
+    [
+      [-6.8, -31.6], [-14, -26], [0, -26], [14, -26],
+      [-14, -16], [0, -16], [14, -16],
+      [-14, -6], [0, -8], [14, -6],
+      [-14, -2], [0, -2], [14, 4],
+      [-14, 10], [0, 8], [14, 22],
+      [-14, 22], [0, 16], [0, 22], [6.8, 28], [14, 26], [12, 34], [0, 34],
+      [-14, 31], [-14, 40], [0, 42], [14, 44],
+      [0, 48], [0, 54],
+      [-14, 64], [8, 64], [0, 68],
+      [-16, 70], [-8, 70], [0, 70], [8, 70], [16, 70],
+    ].forEach(function (p) { wp(world, p[0], U, p[1]); });
+
+    RA.addCarrierDetails(world);
+    return world;
+  }
+
+  function buildNav(world) {
+    const n = world.waypoints.length;
+    world.adj = Array.from({ length: n }, () => []);
+    const tmpA = new THREE.Vector3();
+    const tmpB = new THREE.Vector3();
+    for (let i = 0; i < n; i++) {
+      for (let j = i + 1; j < n; j++) {
+        const a = world.waypoints[i], b = world.waypoints[j];
+        const dist = a.distanceTo(b);
+        const dy = Math.abs(a.y - b.y);
+        if (dist > 16 || dy > 1.65) continue;
+        const samples = Math.max(4, Math.ceil(dist / 0.4));
+        let grounded = true;
+        for (let s = 1; s < samples; s++) {
+          const t = s / samples;
+          const x = a.x + (b.x - a.x) * t;
+          const y = a.y + (b.y - a.y) * t;
+          const z = a.z + (b.z - a.z) * t;
+          if (!footSupported(world.solids, x, y, z)) { grounded = false; break; }
+        }
+        if (!grounded || !bodyClear(world, a, b, tmpA, tmpB) || !padClear(world, a, b)) continue;
+        world.adj[i].push({ to: j, dist });
+        world.adj[j].push({ to: i, dist });
+      }
+    }
+  }
+
+  RA.toggleField = function (world) {
+    const f = world && world.field;
+    if (!f) return false;
+    f.down = !f.down;
+    const at = world.solids.indexOf(f.solid);
+    if (f.down) {
+      if (at >= 0) world.solids.splice(at, 1);
+      f.mesh.visible = false;
+    } else {
+      if (at < 0) world.solids.push(f.solid);
+      f.mesh.visible = true;
+    }
+    return f.down;
+  };
+
+  RA.buildMap = function (id, mats) {
+    const world = id === "aether" ? buildAether(mats) : id === "warehouse" ? buildWarehouse(mats) : id === "carrier" ? buildCarrier(mats) : buildFoundry(mats);
+    const swept = [];
+    if (world.movers) {
+      for (let i = 0; i < world.movers.length; i++) {
+        if (world.movers[i].navSweep) swept.push(world.movers[i]);
+      }
+    }
+    for (let i = 0; i < swept.length; i++) sweepMover(swept[i]);
+    buildNav(world);
+    for (let i = 0; i < swept.length; i++) applyPose(swept[i], 0);
+    return world;
+  };
+})(window.RA);
