@@ -5,6 +5,12 @@ All notable changes to **Radiant Arena** are documented here.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project aims to follow [Semantic Versioning](https://semver.org/).
 
+## [1.2.13] - 2026-12-13
+
+### Fixed
+
+- In capture, bots no longer pin themselves against a wall. On Carrier a route could start on the other deck or past a wall, and the bot walked into that solid and stayed there. A route now starts from a waypoint on the bot's own floor that it can see
+
 ## [1.2.12] - 2026-12-10
 
 ### Fixed

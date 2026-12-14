@@ -1,6 +1,6 @@
 # Radiant Arena
 
-**Version 1.2.12** — a native macOS arena deathmatch shooter.
+**Version 1.2.13** — a native macOS arena deathmatch shooter.
 
 Fast movement, colored lighting, and a full weapon rack in four purpose-built 3D maps. Bots hunt, strafe, and contest pickups. Rendered in WebGL as a 1999-style tournament FPS with Lambert lighting and additive combat FX.
 
@@ -94,7 +94,7 @@ Health, armor, ammo, and the Nova Core respawn on a timer. The Rail, the Mega, a
 - WebGL arena renderer in a WKWebView macOS app, retina resolution capped at 2, Lambert lighting, fog. Floors, walls, and the sky stay stable as the camera moves
 - Separate first-person gun pass (no wall clipping)
 - Native mouse/keyboard capture in the Mac app
-- Four maps with waypoint bot navigation. Bots climb stairs, ride the warehouse hoist, take the Aether center pad, and use the carrier bay field, then close in a straight line during a fight
+- Four maps with waypoint bot navigation. Bots climb stairs, ride the warehouse hoist, take the Aether center pad, and use the carrier bay field, then close in a straight line during a fight. In capture a route starts from a waypoint on the bot's own floor that it can see, so a wall does not pin it
 - Nine weapons with distinct viewmodels, world models, and projectile meshes
 - Armored fighters with a knee-bend walk
 - Muzzle flashes, beams, trails, explosion rings, debris, sparks, screen shake

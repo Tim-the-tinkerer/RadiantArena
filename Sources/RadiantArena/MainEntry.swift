@@ -174,8 +174,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     @objc private func showAbout(_ sender: Any?) {
         let info = Bundle.main.infoDictionary
-        let version = info?["CFBundleShortVersionString"] as? String ?? "1.2.12"
-        let build = info?["CFBundleVersion"] as? String ?? "16"
+        let version = info?["CFBundleShortVersionString"] as? String ?? "1.2.13"
+        let build = info?["CFBundleVersion"] as? String ?? "17"
         var options: [NSApplication.AboutPanelOptionKey: Any] = [
             .applicationName: "Radiant Arena",
             .version: version,
@@ -212,6 +212,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
                 Capture the flag sits beside deathmatch.
                 You are blue. Bring the enemy flag home.
+                Bots start from a waypoint they can see,
+                so a wall does not pin them.
 
                 DM-Carrier is a ship. Drop the bay field with F,
                 or shoot the switch. The core burns. Bots use the field

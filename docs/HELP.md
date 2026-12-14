@@ -1,6 +1,6 @@
 # Radiant Arena Help
 
-**Version 1.2.12**
+**Version 1.2.13**
 
 A fast arena deathmatch shooter. Four maps, bots, nine guns. Original work. Not affiliated with Epic Games.
 
@@ -79,7 +79,7 @@ The flags stand in the Foundry corners, on the ground floor of each Aether tower
 - **DM-Warehouse** — tall depot of rooms on three levels. The belt hits when it shoves you. Shoot the gantry load and it falls on whoever is underneath, then hangs itself again. When the hoist reaches the loft it knocks anyone waiting on the lip. The hoist can still be ridden, and a jump on the deck climbs as high as a jump on the floor
 - **DM-Carrier** — a ship larger than the warehouse, two decks joined by corridors. Engineering burns around a live core. Crew quarters and command are upstairs. One shuttle sits in a small bay. The bay door is a force field and it starts closed. Stand at the console in the next room and press **F**, or shoot the switch, to drop it. Anyone still in the bay is blown into space. The same control raises the field. Bots drop it to vent an enemy when no teammate is in the bay, raise it to save a teammate, and raise it again once the bay is empty, including in capture. Standing in the core burns you. The deck past the warning line is solid. The shuttle bay is the only way into space
 
-Bots follow those routes. In the warehouse they ride the hoist from the center hall, and on Aether they take the center pad up to the bridge. Wing routes still use the stairs. They walk up to the weapon pickups. In a fight on open ground they run a straight line, then hold a short step to one side.
+Bots follow those routes. In the warehouse they ride the hoist from the center hall, and on Aether they take the center pad up to the bridge. Wing routes still use the stairs. They walk up to the weapon pickups. In a fight on open ground they run a straight line, then hold a short step to one side. In capture a route starts from a waypoint on their own floor that they can see, so a wall does not pin them.
 
 ## Audio
 
