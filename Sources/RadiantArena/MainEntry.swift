@@ -174,8 +174,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     @objc private func showAbout(_ sender: Any?) {
         let info = Bundle.main.infoDictionary
-        let version = info?["CFBundleShortVersionString"] as? String ?? "1.2.13"
-        let build = info?["CFBundleVersion"] as? String ?? "17"
+        let version = info?["CFBundleShortVersionString"] as? String ?? "1.3.2"
+        let build = info?["CFBundleVersion"] as? String ?? "20"
         var options: [NSApplication.AboutPanelOptionKey: Any] = [
             .applicationName: "Radiant Arena",
             .version: version,
@@ -223,6 +223,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 The Rail, the Mega, and the Nova announce a second
                 before they return.
 
+                MAP FORGE in the lobby builds a map by dragging
+                floors, walls, stairs, and items. No code.
+                Saved maps join the map row. SAVE A COPY keeps a file.
+
                 Lava names the pit. A death you charge to yourself
                 costs a frag. Switching away pauses the match.
 
@@ -260,6 +264,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         Resume          Esc, P, Enter, or RESUME MATCH
         Main menu       M, or MAIN MENU on the pause screen
         Quit            QUIT GAME on the pause screen or lobby
+        Map Forge       MAP FORGE in the lobby. Drag pieces. No code.
         """
         alert.alertStyle = .informational
         alert.addButton(withTitle: "OK")

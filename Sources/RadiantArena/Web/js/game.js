@@ -55,7 +55,12 @@ window.RA = window.RA || {};
     if (!obj || !obj.traverse) return;
     obj.traverse(function (node) {
       if (node.isInstancedMesh) node.dispose();
-      if (node.geometry) node.geometry.dispose();
+      if (node.geometry && node.geometry.dispose) node.geometry.dispose();
+      const mat = node.material;
+      const list = Array.isArray(mat) ? mat : (mat ? [mat] : []);
+      for (let i = 0; i < list.length; i++) {
+        if (list[i] && list[i].isShaderMaterial && list[i].dispose) list[i].dispose();
+      }
     });
   }
 
@@ -425,6 +430,21 @@ window.RA = window.RA || {};
     }
     clearWorld();
     world = RA.buildMap(settings.map, mats);
+    if (RA.customMaps && RA.customMaps[settings.map]) {
+      const audit = RA.auditForge(world);
+      if (!audit.ok) {
+        const extra = audit.issues.length > 1 ? " Open Map Forge for the rest." : "";
+        clearWorld();
+        state = "menu";
+        $("menu").classList.remove("hidden");
+        $("hud").classList.add("hidden");
+        $("pause").classList.add("hidden");
+        document.body.classList.remove("playing");
+        loadPreview();
+        $("map-blurb").textContent = audit.issues[0] + extra;
+        return;
+      }
+    }
     scene.add(world.group);
     applyEnv(world.env);
     buildPickups();
@@ -486,7 +506,7 @@ window.RA = window.RA || {};
     const banner = { instagib: "INSTAGIB", rail: "RAIL ONLY", lowg: "LOW GRAVITY" };
     const fight = banner[settings.mut] || "FIGHT";
     announce(settings.mode === "ctf" ? (banner[settings.mut] ? fight + "  ·  CAPTURE" : "CAPTURE") : fight);
-    audio.musicMatch(settings.map);
+    audio.musicMatch((world && world.score) || settings.map);
     renderWeaponBar();
     const canvas = $("view");
     canvas.focus();
@@ -1830,7 +1850,9 @@ window.RA = window.RA || {};
       });
     }
 
-    if (state === "menu" && world) {
+    if (state === "forge") {
+      if (RA.forge) RA.forge.frame(dt);
+    } else if (state === "menu" && world) {
       const t = clock.elapsedTime * 0.18;
       if (world.id === "aether") {
         camera.position.set(Math.cos(t) * 26, 13, Math.sin(t) * 26);
@@ -1841,6 +1863,10 @@ window.RA = window.RA || {};
       } else if (world.id === "carrier") {
         camera.position.set(Math.cos(t) * 40, 26, Math.sin(t) * 108);
         camera.lookAt(0, 4, 0);
+      } else if (world.forgeSpan) {
+        const r = world.forgeSpan;
+        camera.position.set(Math.cos(t) * r, Math.max(8, r * 0.45), Math.sin(t) * r);
+        camera.lookAt(0, 2, 0);
       } else {
         camera.position.set(Math.cos(t) * 6.5, 9.6, Math.sin(t) * 5.5);
         camera.lookAt(0, 2.2, 0);
@@ -1879,12 +1905,31 @@ window.RA = window.RA || {};
     }
   }
 
+  function syncMapCard() {
+    const info = RA.MAP_INFO[settings.map] || { title: "CUSTOM", blurb: "A map built in the forge." };
+    $("map-kicker").textContent = settings.mode === "ctf" ? String(info.title).replace(/^DM-/, "CTF-") : info.title;
+    $("map-blurb").textContent = info.blurb;
+  }
+
+  function refreshMapButtons() {
+    const seg = $("map-seg");
+    if (!seg) return;
+    seg.querySelectorAll("[data-custom]").forEach(function (node) { node.remove(); });
+    const maps = RA.forge ? RA.forge.list() : [];
+    maps.forEach(function (def) {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.dataset.map = def.id;
+      b.dataset.custom = "1";
+      b.title = def.title;
+      b.textContent = RA.forge.label(def.title);
+      seg.appendChild(b);
+    });
+    [...seg.children].forEach(function (c) { c.classList.toggle("on", c.dataset.map === settings.map); });
+  }
+
   function bindUI() {
-    const mapInfo = () => {
-      const info = RA.MAP_INFO[settings.map];
-      $("map-kicker").textContent = settings.mode === "ctf" ? info.title.replace(/^DM-/, "CTF-") : info.title;
-      $("map-blurb").textContent = info.blurb;
-    };
+    const mapInfo = syncMapCard;
     const syncMode = () => {
       const ctf = settings.mode === "ctf";
       $("mode-label").textContent = ctf ? "FLAGS" : "FRAGS";
@@ -1953,6 +1998,9 @@ window.RA = window.RA || {};
       settings.random = $("random-loadout").checked;
     });
     $("btn-start").addEventListener("click", startMatch);
+    $("btn-forge").addEventListener("click", function () {
+      if (RA.forge) RA.forge.open();
+    });
     $("btn-resume").addEventListener("click", resumePlay);
     $("btn-forfeit").addEventListener("click", leaveArena);
     $("btn-quit").addEventListener("click", quitGame);
@@ -2134,6 +2182,7 @@ window.RA = window.RA || {};
 
   function onKey(k, down) {
     if (!k) return;
+    if (state === "forge") return;
     if (k === "enter" && down && state === "menu") {
       startMatch();
       return;
@@ -2198,6 +2247,48 @@ window.RA = window.RA || {};
     },
   };
 
+  function forgeHost() {
+    return {
+      enter: function () {
+        state = "forge";
+        $("menu").classList.add("hidden");
+        clearWorld();
+      },
+      leave: function () {
+        state = "menu";
+        $("menu").classList.remove("hidden");
+        refreshMapButtons();
+        syncMapCard();
+        loadPreview();
+      },
+      play: function (id) {
+        settings.map = id;
+        refreshMapButtons();
+        syncMapCard();
+        startMatch();
+      },
+      replace: function (next) {
+        clearWorld();
+        world = next;
+        if (!next) return;
+        scene.add(next.group);
+        applyEnv(next.env);
+      },
+      camera: function () { return camera; },
+      canvas: function () { return $("view"); },
+      scene: function () { return scene; },
+      mats: function () { return mats; },
+      worldGroup: function () { return world ? world.group : null; },
+      refreshMaps: refreshMapButtons,
+      setMap: function (id) {
+        settings.map = id;
+        refreshMapButtons();
+        syncMapCard();
+      },
+      mapId: function () { return settings.map; },
+    };
+  }
+
   RA.boot = function () {
     const canvas = $("view");
     renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: "high-performance", alpha: false });
@@ -2232,6 +2323,7 @@ window.RA = window.RA || {};
       resize();
       window.addEventListener("resize", resize);
       bindUI();
+      if (RA.forge) RA.forge.attach(forgeHost());
       loadPreview();
       $("loader").classList.add("hidden");
       audio.musicMenu();

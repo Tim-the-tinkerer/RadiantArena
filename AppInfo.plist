@@ -19,11 +19,11 @@
     <key>CFBundlePackageType</key>
     <string>APPL</string>
     <key>CFBundleShortVersionString</key>
-    <string>1.2.13</string>
+    <string>1.3.2</string>
     <key>CFBundleVersion</key>
-    <string>17</string>
+    <string>20</string>
     <key>CFBundleGetInfoString</key>
-    <string>Radiant Arena 1.2.13 — arena deathmatch</string>
+    <string>Radiant Arena 1.3.2 — arena deathmatch</string>
     <key>NSHumanReadableCopyright</key>
     <string>Copyright © 2026. Original work. Not affiliated with Epic Games.</string>
     <key>LSMinimumSystemVersion</key>

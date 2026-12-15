@@ -141,6 +141,17 @@ window.RA = window.RA || {};
     },
   };
 
+  RA.THEMES = {
+    foundry: { sky: "foundry", fog: 0x1a100c, density: 0.009, hemiSky: 0xffc8a0, hemiGround: 0x4a2010, dir: 0xffb070, dirPos: [6, 9.5, 4], killY: -8 },
+    aether: { sky: "aether", fog: 0x1a1630, density: 0.008, hemiSky: 0xffd0a0, hemiGround: 0x243050, dir: 0xffd8b0, dirPos: [18, 22, 12], killY: -18 },
+    warehouse: { sky: "warehouse", fog: 0x12141a, density: 0.0065, hemiSky: 0xc5d0dc, hemiGround: 0x3a332c, dir: 0xffe2c4, dirPos: [18, 26, 8], killY: -20 },
+    carrier: { sky: "carrier", fog: 0x070b12, density: 0.0042, hemiSky: 0x24344c, hemiGround: 0x0c1016, dir: 0xd5e2f2, dirPos: [10, 22, 16], killY: -12 },
+  };
+
+  RA.FORGE_MATS = ["concrete", "steel", "darkSteel", "rust", "hazard", "grate", "stone", "tealMetal", "trim", "black"];
+  RA.FORGE_ITEMS = ["health", "vial", "mega", "armor", "ammo", "shock", "shard", "rocket", "stinger", "sludge", "rail", "nova"];
+  RA.customMaps = {};
+
   function buildFoundry(mats) {
     const world = newWorld("foundry", {
       fog: 0x1a100c,
@@ -1847,8 +1858,722 @@ window.RA = window.RA || {};
     return f.down;
   };
 
+  const FORGE_MAT = {};
+  RA.FORGE_MATS.forEach(function (name) { FORGE_MAT[name] = true; });
+  const FORGE_ITEM = {};
+  RA.FORGE_ITEMS.forEach(function (name) { FORGE_ITEM[name] = true; });
+  const FORGE_LAUNCH = { up: [0, 18, 0], n: [0, 10, -16], s: [0, 10, 16], e: [16, 10, 0], w: [-16, 10, 0] };
+  const FORGE_DIR = { "+z": true, "-z": true, "+x": true, "-x": true };
+
+  function forgeNum(v, fallback) {
+    const n = Number(v);
+    return Number.isFinite(n) ? n : fallback;
+  }
+
+  function forgeClamp(n, lo, hi) {
+    return Math.max(lo, Math.min(hi, n));
+  }
+
+  function forgeId() {
+    return "forge-" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+  }
+
+  function forgePair(box) {
+    let a = forgeClamp(forgeNum(box[0], 0), -64, 64);
+    let b = forgeClamp(forgeNum(box[1], 0), -64, 64);
+    if (b < a) { const t = a; a = b; b = t; }
+    return [a, b];
+  }
+
+  RA.normalizeForgeMap = function (raw) {
+    if (!raw || typeof raw !== "object") return null;
+    let id = String(raw.id || "");
+    if (!/^forge-[a-z0-9-]{4,48}$/.test(id)) id = forgeId();
+    const theme = RA.THEMES[raw.theme] ? raw.theme : "foundry";
+    const title = String(raw.title || "CUSTOM").toUpperCase().replace(/[^A-Z0-9 \-]/g, "").replace(/\s+/g, " ").trim().slice(0, 24) || "CUSTOM";
+    const blurb = String(raw.blurb || "A map built in the forge.").replace(/\s+/g, " ").trim().slice(0, 140) || "A map built in the forge.";
+    const boxes = [];
+    (raw.boxes || []).slice(0, 400).forEach(function (b) {
+      if (!b) return;
+      const x = forgePair([b.x0, b.x1]);
+      const y = forgePair([b.y0, b.y1]);
+      const z = forgePair([b.z0, b.z1]);
+      if (x[1] - x[0] < 0.2 || y[1] - y[0] < 0.2 || z[1] - z[0] < 0.2) return;
+      boxes.push({
+        mat: FORGE_MAT[b.mat] ? b.mat : "concrete",
+        x0: x[0], y0: y[0], z0: z[0],
+        x1: x[1], y1: y[1], z1: z[1],
+      });
+    });
+    const stairs = [];
+    (raw.stairs || []).slice(0, 48).forEach(function (s) {
+      if (!s || !FORGE_DIR[s.dir]) return;
+      const y0 = forgeClamp(forgeNum(s.y0, 0), -32, 40);
+      const y1 = forgeClamp(forgeNum(s.y1, y0 + 4), -32, 48);
+      if (y1 < y0 + 0.8) return;
+      stairs.push({
+        mat: FORGE_MAT[s.mat] ? s.mat : "steel",
+        x: forgeClamp(forgeNum(s.x, 0), -64, 64),
+        z: forgeClamp(forgeNum(s.z, 0), -64, 64),
+        y0: y0,
+        y1: y1,
+        dir: s.dir,
+        width: forgeClamp(forgeNum(s.width, 2.2), 1.6, 4),
+      });
+    });
+    const spawns = [];
+    (raw.spawns || []).slice(0, 16).forEach(function (s) {
+      if (!s) return;
+      spawns.push({
+        x: forgeClamp(forgeNum(s.x, 0), -64, 64),
+        y: forgeClamp(forgeNum(s.y, 0), -32, 40),
+        z: forgeClamp(forgeNum(s.z, 0), -64, 64),
+        yaw: forgeNum(s.yaw, 0),
+      });
+    });
+    const pickups = [];
+    (raw.pickups || []).slice(0, 48).forEach(function (p) {
+      if (!p || !FORGE_ITEM[p.type]) return;
+      pickups.push({
+        type: p.type,
+        x: forgeClamp(forgeNum(p.x, 0), -64, 64),
+        y: forgeClamp(forgeNum(p.y, 0.45), -32, 40),
+        z: forgeClamp(forgeNum(p.z, 0), -64, 64),
+      });
+    });
+    const pads = [];
+    (raw.pads || []).slice(0, 24).forEach(function (p) {
+      if (!p) return;
+      pads.push({
+        x: forgeClamp(forgeNum(p.x, 0), -64, 64),
+        y: forgeClamp(forgeNum(p.y, 0.02), -32, 40),
+        z: forgeClamp(forgeNum(p.z, 0), -64, 64),
+        launch: FORGE_LAUNCH[p.launch] ? p.launch : "up",
+      });
+    });
+    const lights = [];
+    (raw.lights || []).slice(0, 40).forEach(function (p) {
+      if (!p) return;
+      lights.push({
+        x: forgeClamp(forgeNum(p.x, 0), -64, 64),
+        y: forgeClamp(forgeNum(p.y, 4), -8, 40),
+        z: forgeClamp(forgeNum(p.z, 0), -64, 64),
+      });
+    });
+    const lava = [];
+    (raw.lava || []).slice(0, 16).forEach(function (p) {
+      if (!p) return;
+      const x = forgePair([p.x0, p.x1]);
+      const z = forgePair([p.z0, p.z1]);
+      if (x[1] - x[0] < 1 || z[1] - z[0] < 1) return;
+      lava.push({ x0: x[0], x1: x[1], z0: z[0], z1: z[1], y: forgeClamp(forgeNum(p.y, -2), -32, 24) });
+    });
+    const flags = [];
+    (raw.flags || []).slice(0, 2).forEach(function (p) {
+      if (!p) return;
+      flags.push([
+        forgeClamp(forgeNum(p[0], 0), -64, 64),
+        forgeClamp(forgeNum(p[1], 0), -32, 40),
+        forgeClamp(forgeNum(p[2], 0), -64, 64),
+      ]);
+    });
+    const waypoints = [];
+    (raw.waypoints || []).slice(0, 200).forEach(function (p) {
+      if (!p) return;
+      waypoints.push([
+        forgeClamp(forgeNum(p[0], 0), -64, 64),
+        forgeClamp(forgeNum(p[1], 0), -32, 40),
+        forgeClamp(forgeNum(p[2], 0), -64, 64),
+      ]);
+    });
+    return {
+      version: 1,
+      id: id,
+      title: title,
+      blurb: blurb,
+      theme: theme,
+      killY: forgeClamp(forgeNum(raw.killY, -16), -40, -4),
+      autoPaths: raw.autoPaths === false ? false : true,
+      boxes: boxes,
+      stairs: stairs,
+      spawns: spawns,
+      pickups: pickups,
+      pads: pads,
+      lights: lights,
+      lava: lava,
+      flags: flags,
+      waypoints: waypoints,
+    };
+  };
+
+  RA.registerCustom = function (def) {
+    if (!def || !def.id) return;
+    RA.customMaps[def.id] = def;
+    RA.MAP_INFO[def.id] = {
+      title: def.title || "CUSTOM",
+      blurb: def.blurb || "A map built in the forge.",
+    };
+    if (def.flags && def.flags.length >= 2) RA.FLAG_HOMES[def.id] = def.flags;
+  };
+
+  function forgeTag(mesh, kind, index) {
+    if (!mesh) return;
+    mesh.userData.forge = { kind: kind, index: index };
+    const kids = mesh.children || [];
+    for (let i = 0; i < kids.length; i++) forgeTag(kids[i], kind, index);
+  }
+
+  function forgeTagRange(world, before, kind, index) {
+    const kids = world.group.children;
+    for (let i = before; i < kids.length; i++) forgeTag(kids[i], kind, index);
+  }
+
+  function forgeHazard(world, x, y, z) {
+    const lava = world.lava;
+    for (let i = 0; i < lava.length; i++) {
+      const l = lava[i];
+      if (x > l.min.x && x < l.max.x && z > l.min.z && z < l.max.z && y > l.min.y - 0.3 && y < l.max.y + 0.3) return true;
+    }
+    const pads = world.pads;
+    for (let i = 0; i < pads.length; i++) {
+      const p = pads[i];
+      if (x > p.min.x - 0.15 && x < p.max.x + 0.15 && z > p.min.z - 0.15 && z < p.max.z + 0.15 && y > p.min.y - 0.5 && y < p.max.y) return true;
+    }
+    return false;
+  }
+
+  function forgeHeadroom(solids, x, top, z) {
+    const samples = [0.45, 1.15, 1.65];
+    for (let h = 0; h < samples.length; h++) {
+      const y = top + samples[h];
+      for (let i = 0; i < solids.length; i++) {
+        const s = solids[i];
+        if (x <= s.min.x + 0.05 || x >= s.max.x - 0.05) continue;
+        if (z <= s.min.z + 0.05 || z >= s.max.z - 0.05) continue;
+        if (y > s.min.y + 0.08 && y < s.max.y - 0.05) return false;
+      }
+    }
+    return true;
+  }
+
+  // One point near each corner of a slab, then every four units. Thin walls,
+  // stair treads, and crate tops are skipped so the graph stays on floors.
+  function fillWalk(world) {
+    const solids = world.solids;
+    const pts = [];
+    function push(x, y, z) {
+      if (forgeHazard(world, x, y, z)) return;
+      for (let i = 0; i < pts.length; i++) {
+        const p = pts[i];
+        if (Math.abs(p[1] - y) < 0.45 && Math.hypot(p[0] - x, p[2] - z) < 2.2) return;
+      }
+      pts.push([x, y, z]);
+    }
+    for (let i = 0; i < solids.length; i++) {
+      const s = solids[i];
+      const sx = s.max.x - s.min.x;
+      const sz = s.max.z - s.min.z;
+      if (sx < 2 || sz < 2) continue;
+      const top = s.max.y;
+      const x0 = s.min.x + 0.8;
+      const x1 = s.max.x - 0.8;
+      const z0 = s.min.z + 0.8;
+      const z1 = s.max.z - 0.8;
+      if (x1 < x0 || z1 < z0) continue;
+      const xs = [x0, x1];
+      for (let x = Math.ceil(x0 / 4) * 4; x < x1; x += 4) xs.push(x);
+      const zs = [z0, z1];
+      for (let z = Math.ceil(z0 / 4) * 4; z < z1; z += 4) zs.push(z);
+      for (let a = 0; a < xs.length; a++) {
+        for (let b = 0; b < zs.length; b++) {
+          if (!forgeHeadroom(solids, xs[a], top, zs[b])) continue;
+          push(xs[a], top + 0.05, zs[b]);
+        }
+      }
+    }
+    const cap = 220;
+    const stride = pts.length > cap ? Math.ceil(pts.length / cap) : 1;
+    for (let i = 0; i < pts.length && world.waypoints.length < cap; i += stride) {
+      wp(world, pts[i][0], pts[i][1], pts[i][2]);
+    }
+  }
+
+  function forgeFarFlags(world) {
+    const wps = world.waypoints;
+    let best = -1;
+    let pair = null;
+    for (let i = 0; i < wps.length; i++) {
+      for (let j = i + 1; j < wps.length; j++) {
+        if (Math.abs(wps[i].y - wps[j].y) > 2) continue;
+        const d = Math.hypot(wps[i].x - wps[j].x, wps[i].z - wps[j].z);
+        if (d > best) {
+          best = d;
+          pair = [[wps[i].x, wps[i].y, wps[i].z], [wps[j].x, wps[j].y, wps[j].z]];
+        }
+      }
+    }
+    if (pair && best >= 6) return pair;
+    const sp = world.spawns;
+    if (sp.length >= 2) {
+      return [
+        [sp[0].pos.x, sp[0].pos.y, sp[0].pos.z],
+        [sp[sp.length - 1].pos.x, sp[sp.length - 1].pos.y, sp[sp.length - 1].pos.z],
+      ];
+    }
+    return [[-6, 0, 0], [6, 0, 0]];
+  }
+
+  function forgeNearWp(world, flag) {
+    let best = 1e9;
+    const wps = world.waypoints;
+    for (let i = 0; i < wps.length; i++) {
+      if (Math.abs(wps[i].y - flag[1]) > 1.65) continue;
+      best = Math.min(best, Math.hypot(wps[i].x - flag[0], wps[i].z - flag[2]));
+    }
+    if (best > 1.1) wp(world, flag[0], flag[1] + 0.05, flag[2]);
+  }
+
+  function buildCustom(def, mats, opts) {
+    opts = opts || {};
+    const theme = RA.THEMES[def.theme] || RA.THEMES.foundry;
+    let low = 0;
+    (def.boxes || []).forEach(function (b) { low = Math.min(low, b.y0, b.y1); });
+    (def.lava || []).forEach(function (p) { low = Math.min(low, p.y); });
+    const chosen = Number(def.killY);
+    const killY = Math.min(Number.isFinite(chosen) ? chosen : theme.killY, low - 8);
+    const world = newWorld(def.id, {
+      fog: theme.fog,
+      density: theme.density,
+      hemiSky: theme.hemiSky,
+      hemiGround: theme.hemiGround,
+      dir: theme.dir,
+      dirPos: theme.dirPos.slice(),
+      killY: killY,
+    });
+    world.score = theme.sky;
+    const sky = RA.makeSky(theme.sky);
+    sky.raycast = function () {};
+    world.group.add(sky);
+
+    let span = 14;
+    function grow(x, z) { span = Math.max(span, Math.abs(x), Math.abs(z)); }
+
+    (def.boxes || []).forEach(function (b, i) {
+      const mesh = addBox(world, mats[b.mat] || mats.concrete, b.x0, b.y0, b.z0, b.x1, b.y1, b.z1, { tile: 3 });
+      forgeTag(mesh, "box", i);
+      grow(b.x0, b.z0);
+      grow(b.x1, b.z1);
+    });
+
+    (def.stairs || []).forEach(function (s, i) {
+      const before = world.group.children.length;
+      const mat = mats[s.mat] || mats.steel;
+      addStairs(world, mat, s.x, s.z, s.y0, s.y1, s.dir, s.width || 2.2);
+      stairWps(world, s.x, s.z, s.y0, s.y1, s.dir, s.width || 2.2);
+      forgeTagRange(world, before, "stair", i);
+      grow(s.x, s.z);
+    });
+
+    (def.lava || []).forEach(function (p, i) {
+      const y = p.y;
+      const pan = addBox(world, mats.rust, p.x0, y - 0.4, p.z0, p.x1, y, p.z1, { tile: 2 });
+      forgeTag(pan, "lava", i);
+      const x0 = Math.min(p.x0, p.x1);
+      const x1 = Math.max(p.x0, p.x1);
+      const z0 = Math.min(p.z0, p.z1);
+      const z1 = Math.max(p.z0, p.z1);
+      world.lava.push({
+        min: new THREE.Vector3(x0, y - 0.05, z0),
+        max: new THREE.Vector3(x1, y + 0.85, z1),
+      });
+      const pool = addBox(world, mats.lava, x0 + 0.12, y + 0.02, z0 + 0.12, x1 - 0.12, y + 0.4, z1 - 0.12, { solid: false, tile: 2 });
+      if (pool) {
+        world.lavaMeshes.push(pool);
+        forgeTag(pool, "lava", i);
+      }
+      grow(x0, z0);
+      grow(x1, z1);
+    });
+
+    (def.pads || []).forEach(function (p, i) {
+      const vel = FORGE_LAUNCH[p.launch] || FORGE_LAUNCH.up;
+      const at = pad(world, p.x, p.y, p.z, vel[0], vel[1], vel[2]);
+      const plate = addBox(world, mats.emissiveGold, at.x - 0.7, at.y, at.z - 0.7, at.x + 0.7, at.y + 0.12, at.z + 0.7, { solid: false });
+      forgeTag(plate, "pad", i);
+    });
+
+    (def.lights || []).forEach(function (p, i) {
+      const before = world.group.children.length;
+      lamp(world, p.x, p.y, p.z, mats);
+      forgeTagRange(world, before, "light", i);
+    });
+
+    (def.spawns || []).forEach(function (s) { spawn(world, s.x, s.y, s.z, s.yaw || 0); });
+    (def.pickups || []).forEach(function (p) { pickup(world, p.type, p.x, p.y, p.z); });
+
+    if (def.autoPaths !== false) fillWalk(world);
+    else (def.waypoints || []).forEach(function (p) { wp(world, p[0], p[1], p[2]); });
+
+    if (!def.flags || def.flags.length < 2) def.flags = forgeFarFlags(world);
+    RA.FLAG_HOMES[def.id] = def.flags;
+    def.flags.forEach(function (f) { forgeNearWp(world, f); });
+    world.flagHomes = def.flags.map(function (f) { return [f[0], f[1], f[2]]; });
+
+    world.forgeSpan = Math.min(64, span * 0.7 + 8);
+
+    if (opts.guide) forgeGuides(world, def);
+    return world;
+  }
+
+  function forgeGuides(world, def) {
+    const spawnMat = forgeGuides.spawnMat || (forgeGuides.spawnMat = new THREE.MeshBasicMaterial({ color: 0x5ce8ff }));
+    const noseMat = forgeGuides.noseMat || (forgeGuides.noseMat = new THREE.MeshBasicMaterial({ color: 0xfff2c4 }));
+    const flagMat = forgeGuides.flagMat || (forgeGuides.flagMat = [
+      new THREE.MeshBasicMaterial({ color: 0x3a7cff }),
+      new THREE.MeshBasicMaterial({ color: 0xff4d4d }),
+    ]);
+    const dotMat = forgeGuides.dotMat || (forgeGuides.dotMat = new THREE.MeshBasicMaterial({ color: 0x8fd8ff }));
+    const itemMat = forgeGuides.itemMat || (forgeGuides.itemMat = {});
+
+    (def.spawns || []).forEach(function (s, i) {
+      const g = new THREE.Group();
+      const body = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.32, 0.08, 8), spawnMat);
+      body.position.y = 0.06;
+      const nose = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.1, 0.5), noseMat);
+      const yaw = s.yaw || 0;
+      nose.position.set(-Math.sin(yaw) * 0.48, 0.12, -Math.cos(yaw) * 0.48);
+      g.add(body);
+      g.add(nose);
+      g.position.set(s.x, s.y, s.z);
+      world.group.add(g);
+      forgeTag(g, "spawn", i);
+    });
+
+    (def.pickups || []).forEach(function (p, i) {
+      let vis;
+      const kind = RA.pickupDef && RA.pickupDef[p.type] && RA.pickupDef[p.type].kind;
+      if (kind === "weapon" && RA.createPickupVisual) vis = RA.createPickupVisual(p.type);
+      else {
+        if (!itemMat[p.type]) {
+          const glow = (RA.pickupDef && RA.pickupDef[p.type] && RA.pickupDef[p.type].glow) || 0xff6688;
+          itemMat[p.type] = new THREE.MeshBasicMaterial({ color: glow });
+        }
+        vis = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.42, 0.42), itemMat[p.type]);
+      }
+      vis.position.set(p.x, p.y, p.z);
+      world.group.add(vis);
+      forgeTag(vis, "pickup", i);
+    });
+
+    (def.flags || []).forEach(function (f, i) {
+      const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 1.35, 6), flagMat[i] || flagMat[0]);
+      pole.position.set(f[0], f[1] + 0.7, f[2]);
+      world.group.add(pole);
+      forgeTag(pole, "flag", i);
+    });
+
+    const dots = world.waypoints;
+    world.guideDots = [];
+    for (let i = 0; i < dots.length; i++) {
+      const dot = new THREE.Mesh(new THREE.SphereGeometry(0.1, 6, 4), dotMat);
+      dot.position.copy(dots[i]);
+      dot.raycast = function () {};
+      world.group.add(dot);
+      world.guideDots.push(dot);
+    }
+  }
+
+  const auditA = new THREE.Vector3();
+  const auditB = new THREE.Vector3();
+
+  function walkOpen(world, ax, ay, az, bx, by, bz) {
+    const horiz = Math.hypot(bx - ax, bz - az);
+    if (horiz < 0.35) return footSupported(world.solids, ax, ay, az);
+    const heights = [0.45, 1.1];
+    for (let h = 0; h < heights.length; h++) {
+      auditA.set(ax, ay + heights[h], az);
+      auditB.set(bx - ax, by - ay, bz - az);
+      const len = auditB.length();
+      if (len < 0.35) continue;
+      auditB.multiplyScalar(1 / len);
+      if (RA.raycastWorld(auditA, auditB, len - 0.2, world.solids)) return false;
+    }
+    const samples = Math.max(2, Math.ceil(horiz / 0.4));
+    for (let s = 0; s <= samples; s++) {
+      const t = s / samples;
+      if (!footSupported(world.solids, ax + (bx - ax) * t, ay + (by - ay) * t, az + (bz - az) * t)) return false;
+    }
+    return true;
+  }
+
+  // Nearest path node a fighter can walk to. The cap matches a nav link.
+  // A straight walk that leaves the floor does not count, so a pit between
+  // two platforms does not join them.
+  function standNode(world, x, y, z) {
+    let best = -1;
+    let bd = 16.01;
+    const wps = world.waypoints;
+    for (let i = 0; i < wps.length; i++) {
+      const p = wps[i];
+      if (Math.abs(p.y - y) > 1.65) continue;
+      const h = Math.hypot(p.x - x, p.z - z);
+      if (h >= bd) continue;
+      if (!walkOpen(world, x, y, z, p.x, p.y, p.z)) continue;
+      bd = h;
+      best = i;
+    }
+    return best;
+  }
+
+  function pointLava(world, x, y, z) {
+    const lava = world.lava;
+    for (let i = 0; i < lava.length; i++) {
+      const l = lava[i];
+      if (x > l.min.x && x < l.max.x && z > l.min.z && z < l.max.z && y > l.min.y - 0.2 && y < l.max.y + 0.2) return true;
+    }
+    return false;
+  }
+
+  function pointBuried(solids, x, y, z) {
+    const chest = y + 0.9;
+    for (let i = 0; i < solids.length; i++) {
+      const s = solids[i];
+      if (x <= s.min.x + 0.05 || x >= s.max.x - 0.05) continue;
+      if (z <= s.min.z + 0.05 || z >= s.max.z - 0.05) continue;
+      if (chest > s.min.y + 0.05 && chest < s.max.y - 0.05) return true;
+    }
+    return false;
+  }
+
+  function routeComps(n, adj, links) {
+    const extra = Array.from({ length: n }, function () { return []; });
+    for (let i = 0; i < links.length; i++) {
+      extra[links[i][0]].push(links[i][1]);
+      extra[links[i][1]].push(links[i][0]);
+    }
+    const comp = new Int16Array(n);
+    comp.fill(-1);
+    const size = [];
+    const stack = [];
+    let id = 0;
+    for (let i = 0; i < n; i++) {
+      if (comp[i] >= 0) continue;
+      stack.push(i);
+      comp[i] = id;
+      let count = 0;
+      while (stack.length) {
+        const u = stack.pop();
+        count++;
+        const edges = adj[u] || [];
+        for (let e = 0; e < edges.length; e++) {
+          const v = edges[e].to;
+          if (comp[v] < 0) { comp[v] = id; stack.push(v); }
+        }
+        const more = extra[u];
+        for (let e = 0; e < more.length; e++) {
+          const v = more[e];
+          if (comp[v] < 0) { comp[v] = id; stack.push(v); }
+        }
+      }
+      size.push(count);
+      id++;
+    }
+    return { comp: comp, size: size };
+  }
+
+  // The walker graph stops at a pad. Fly the launch with the game mover and
+  // keep the landing as an audit-only link. Do not write it into world.adj
+  // or bots will path across the gap in a straight line.
+  function padLinks(world) {
+    const links = [];
+    if (!RA.moveActor) return links;
+    const pads = world.pads || [];
+    for (let i = 0; i < pads.length; i++) {
+      const pad = pads[i];
+      const cx = (pad.min.x + pad.max.x) * 0.5;
+      const cz = (pad.min.z + pad.max.z) * 0.5;
+      // Path dots are kept off the pad, so the walk-on node can sit several
+      // meters back on the same floor.
+      const source = standNode(world, cx, pad.min.y, cz);
+      if (source < 0) continue;
+      const land = flyPad(world, pad, cx, cz);
+      if (!land) continue;
+      const dest = standNode(world, land.x, land.y, land.z);
+      if (dest < 0 || dest === source) continue;
+      links.push([source, dest]);
+    }
+    return links;
+  }
+
+  function flyPad(world, pad, cx, cz) {
+    const actor = {
+      pos: new THREE.Vector3(cx, pad.min.y, cz),
+      vel: new THREE.Vector3(),
+      wish: new THREE.Vector3(),
+      radius: RA.MOVE ? RA.MOVE.RADIUS : 0.42,
+      height: RA.MOVE ? RA.MOVE.HEIGHT : 1.72,
+      onGround: true,
+      gravMul: 1,
+      crouch: false,
+      speedMul: 1,
+      dead: false,
+    };
+    const dt = 1 / 60;
+    let left = false;
+    for (let n = 0; n < 240; n++) {
+      RA.moveActor(actor, dt, world);
+      if (actor.fell || actor.pos.y < world.killY) return null;
+      const inside = actor.pos.x > pad.min.x && actor.pos.x < pad.max.x &&
+        actor.pos.z > pad.min.z && actor.pos.z < pad.max.z;
+      if (!inside) left = true;
+      const away = Math.hypot(actor.pos.x - cx, actor.pos.z - cz);
+      if (left && actor.onGround && (away > 1.4 || actor.pos.y > pad.min.y + 0.8)) {
+        return { x: actor.pos.x, y: actor.pos.y, z: actor.pos.z };
+      }
+    }
+    return null;
+  }
+
+  RA.auditForge = function (world) {
+    const issues = [];
+    const wps = world.waypoints || [];
+    buildNav(world);
+    let routed = routeComps(wps.length, world.adj, []);
+    const links = routed.size.length > 1 ? padLinks(world) : [];
+    if (links.length) routed = routeComps(wps.length, world.adj, links);
+    const comp = routed.comp;
+    const size = routed.size;
+    const hot = [];
+    function mark(node) {
+      if (node >= 0) hot[comp[node]] = 1;
+    }
+
+    if (!wps.length) issues.push("Bot paths did not find a floor.");
+
+    const spawnAt = [];
+    let home = -1;
+    let homeSpawn = -1;
+    const spawns = world.spawns || [];
+    for (let i = 0; i < spawns.length; i++) {
+      const s = spawns[i].pos;
+      const label = "Spawn " + (i + 1);
+      if (pointBuried(world.solids, s.x, s.y, s.z)) {
+        issues.push(label + " is inside a block.");
+        continue;
+      }
+      if (pointLava(world, s.x, s.y, s.z)) {
+        issues.push(label + " is in the lava.");
+        continue;
+      }
+      if (!footSupported(world.solids, s.x, s.y, s.z)) {
+        issues.push(label + " is not on a floor.");
+        continue;
+      }
+      if (!wps.length) continue;
+      const node = standNode(world, s.x, s.y, s.z);
+      if (node < 0) {
+        issues.push(label + " is not on a path.");
+        continue;
+      }
+      spawnAt[i] = node;
+      if (home < 0) { home = comp[node]; homeSpawn = i; }
+    }
+    for (let i = 0; i < spawns.length; i++) {
+      if (spawnAt[i] == null || home < 0) continue;
+      if (comp[spawnAt[i]] === home) continue;
+      mark(spawnAt[i]);
+      issues.push("Spawn " + (i + 1) + " cannot reach spawn " + (homeSpawn + 1) + ".");
+    }
+
+    const homes = world.flagHomes || [];
+    const flagAt = [];
+    const flagName = ["blue flag", "red flag"];
+    for (let i = 0; i < homes.length && i < 2; i++) {
+      const f = homes[i];
+      const name = "The " + flagName[i];
+      if (pointBuried(world.solids, f[0], f[1], f[2])) {
+        issues.push(name + " is inside a block.");
+        continue;
+      }
+      if (pointLava(world, f[0], f[1], f[2])) {
+        issues.push(name + " is in the lava.");
+        continue;
+      }
+      if (!footSupported(world.solids, f[0], f[1], f[2])) {
+        issues.push(name + " is not on a floor.");
+        continue;
+      }
+      if (!wps.length) continue;
+      const node = standNode(world, f[0], f[1], f[2]);
+      if (node < 0) {
+        issues.push(name + " is not on a path.");
+        continue;
+      }
+      flagAt[i] = node;
+    }
+    if (flagAt[0] != null && flagAt[1] != null && comp[flagAt[0]] !== comp[flagAt[1]]) {
+      mark(flagAt[0]);
+      mark(flagAt[1]);
+      issues.push("The blue flag and the red flag have no route between them.");
+    } else if (flagAt[0] != null && flagAt[1] != null && home >= 0 && comp[flagAt[0]] !== home) {
+      mark(flagAt[0]);
+      issues.push("The flags cannot be reached from the spawns.");
+    }
+
+    const picks = world.pickups || [];
+    for (let i = 0; i < picks.length; i++) {
+      const p = picks[i];
+      const name = String(p.type || "item").toUpperCase();
+      const feet = p.pos.y - 0.45;
+      const feetOn = footSupported(world.solids, p.pos.x, feet, p.pos.z);
+      const on = feetOn || footSupported(world.solids, p.pos.x, p.pos.y, p.pos.z);
+      if (pointBuried(world.solids, p.pos.x, feetOn ? feet : p.pos.y, p.pos.z)) {
+        issues.push(name + " is inside a block.");
+        continue;
+      }
+      if (pointLava(world, p.pos.x, feetOn ? feet : p.pos.y, p.pos.z)) {
+        issues.push(name + " is in the lava.");
+        continue;
+      }
+      if (!on) {
+        issues.push(name + " is not on a floor.");
+        continue;
+      }
+      if (!wps.length || home < 0) continue;
+      const node = standNode(world, p.pos.x, feetOn ? feet : p.pos.y, p.pos.z);
+      if (node < 0 || comp[node] !== home) {
+        if (node >= 0) mark(node);
+        issues.push(name + " cannot be reached from the spawns.");
+      }
+    }
+
+    if (home >= 0) {
+      let extra = 0;
+      for (let i = 0; i < size.length; i++) {
+        if (i !== home && size[i] >= 3) extra++;
+      }
+      if (extra === 1) issues.push("Another floor is cut off from the spawns.");
+      else if (extra > 1) issues.push(extra + " other floors are cut off from the spawns.");
+    }
+
+    const capped = issues.length > 8;
+    const shown = capped ? issues.slice(0, 7) : issues;
+    if (capped) shown.push((issues.length - 7) + " more.");
+
+    const off = [];
+    for (let i = 0; i < wps.length; i++) {
+      const id = comp[i];
+      const cut = home >= 0 && id !== home && (size[id] >= 3 || hot[id]);
+      off.push(cut ? 1 : 0);
+    }
+    return { ok: issues.length === 0, issues: shown, off: off };
+  };
+
+  RA.buildCustom = buildCustom;
+
   RA.buildMap = function (id, mats) {
-    const world = id === "aether" ? buildAether(mats) : id === "warehouse" ? buildWarehouse(mats) : id === "carrier" ? buildCarrier(mats) : buildFoundry(mats);
+    const custom = RA.customMaps && RA.customMaps[id];
+    const world = custom ? buildCustom(custom, mats) : id === "aether" ? buildAether(mats) : id === "warehouse" ? buildWarehouse(mats) : id === "carrier" ? buildCarrier(mats) : buildFoundry(mats);
     const swept = [];
     if (world.movers) {
       for (let i = 0; i < world.movers.length; i++) {

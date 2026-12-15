@@ -520,6 +520,19 @@ window.RA = window.RA || {};
         target = o;
       }
     }
+    // A pillar beside the Foundry pit hides the enemy for a step. Dropping
+    // the chase there turns the bot around for a gun, and it meets the same
+    // pillar again. Keep the last enemy long enough to walk past the cover.
+    if (target) {
+      bot.hunt = target;
+      bot.huntT = 2.2;
+    } else {
+      bot.huntT = (bot.huntT || 0) - dt;
+      if (bot.hunt && !bot.hunt.dead && bot.huntT > 0) {
+        target = bot.hunt;
+        tDist = bot.pos.distanceTo(target.pos);
+      } else bot.hunt = null;
+    }
 
     if (bot.health < 35) {
       bot.seekHealth = true;
@@ -628,11 +641,10 @@ window.RA = window.RA || {};
         bot.path = astar(world, start, navGoal);
         const unreachable = bot.path.length === 1 && bot.path[0] !== start;
         const nextOpen = bot.path.length > 1 && !segmentBlocked(world, bot.pos, world.waypoints[bot.path[1]]);
-        const here = world.waypoints[start];
-        const onStart = Math.hypot(bot.pos.x - here.x, bot.pos.z - here.z) < 1.2 && Math.abs(bot.pos.y - here.y) < 1.65;
-        // Skip the start node when the bot is on it, or the next node is open.
-        // An unreachable goal is still one node and stays past the end.
-        bot.pathI = (unreachable || nextOpen || onStart) ? 1 : 0;
+        // Skip the start only when the next node is open from here. Standing
+        // on the start used to skip too, which aimed a bot through the pillar
+        // on the corner of the Foundry pit.
+        bot.pathI = (unreachable || nextOpen) ? 1 : 0;
         if (bot.path.length === 1 && bot.path[0] === start) bot.pathI = 0;
       }
     }
@@ -701,8 +713,12 @@ window.RA = window.RA || {};
       const dy = tmp.y;
       const horiz = Math.hypot(tmp.x, tmp.z);
       const arrive = dy > 2 ? 2.4 : 1.2;
-      if (horiz < arrive && Math.abs(dy) < 2.2) bot.pathI++;
-      else {
+      const nxt = bot.pathI + 1;
+      const nextBlocked = nxt < bot.path.length && segmentBlocked(world, bot.pos, world.waypoints[bot.path[nxt]]);
+      if (horiz < arrive && Math.abs(dy) < 2.2 && !nextBlocked) bot.pathI++;
+      else if (segmentBlocked(world, bot.pos, dest)) {
+        bot.replan = true;
+      } else {
         tmp.y = 0;
         if (horiz < 0.35 && dy > 0.8 && bot.onGround) {
           bot.vel.y = RA.MOVE.JUMP;

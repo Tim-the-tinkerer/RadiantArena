@@ -1,6 +1,6 @@
 # Radiant Arena
 
-**Version 1.2.13** — a native macOS arena deathmatch shooter.
+**Version 1.3.2** — a native macOS arena deathmatch shooter.
 
 Fast movement, colored lighting, and a full weapon rack in four purpose-built 3D maps. Bots hunt, strafe, and contest pickups. Rendered in WebGL as a 1999-style tournament FPS with Lambert lighting and additive combat FX.
 
@@ -43,6 +43,8 @@ You spawn with an Enforcer and Impact Gauntlet. Check **Random starter weapons**
 2. **DM-Aether** — twin towers over a sky fortress, long sightlines. The side doors are a walk in. Gold plates are the jump pads
 3. **DM-Warehouse** — tall depot of rooms and catwalks. The belt hits, the gantry load can be shot down, and the hoist knocks the loft lip when it arrives. The hoist can be ridden
 4. **DM-Carrier** — a ship larger than the warehouse. A live core, crew quarters, command, and one shuttle. The reactor deck is solid past the warning line, and standing in the core burns you. The bay door is a force field. Press **F** at the console next door, or shoot the switch, to drop it. Anyone left in the bay is blown out. That bay is the only way into space. Bots drop the field to vent an enemy when no teammate is in the bay, and raise it again when the bay is clear, including in capture
+
+**MAP FORGE** in the lobby builds another map without writing code. Drag a floor, walls, stairs, spawns, and items. The cyan post is north. Bot paths fill in on the floors. PLAY THIS MAP starts the match. The map stays on this Mac and appears in the map row. SAVE A COPY and LOAD A COPY move it as a file. Lava does not cut a hole: leave a gap in the floor, drop the level, and paint the pool there.
 
 Bots: Kael, Vex, Nyx, Rourke, Sable, Juno, Helix. Skill: Novice · Skilled · Insane.
 
@@ -105,6 +107,7 @@ Health, armor, ammo, and the Nova Core respawn on a timer. The Rail, the Mega, a
 - Layered procedural SFX, plus a lobby score and a unique score for each map
 - 1–7 bots, three skill levels, random loadouts, and one lobby mutator: Off, Instagib, Rail, or Low G
 - Deathmatch and capture the flag. Capture is blue versus red, with flags on Foundry, Aether, Warehouse, and Carrier
+- Map Forge: a visual map builder in the lobby. Custom maps use a stock sky and score, and bots walk the floors on their own. A match will not start while a spawn, a flag, or an item is cut off from the rest
 - Kill feed, sprees, scoreboard, frag, capture, and time limits
 - In-game menu: resume, return to the lobby, or quit the app
 

@@ -1,4 +1,5 @@
 import SwiftUI
+import UniformTypeIdentifiers
 import WebKit
 
 struct GameWebView: NSViewRepresentable {
@@ -145,6 +146,14 @@ struct GameWebView: NSViewRepresentable {
             } else {
                 type = message.body as? String
             }
+            if type == "saveMap", let body = message.body as? [String: Any] {
+                saveForge(body)
+                return
+            }
+            if type == "openMap" {
+                openForgeFile()
+                return
+            }
             switch type {
             case "capture": setCapture(true)
             case "release": setCapture(false)
@@ -152,6 +161,39 @@ struct GameWebView: NSViewRepresentable {
                 setCapture(false)
                 NSApp.terminate(nil)
             default: break
+            }
+        }
+
+        private func saveForge(_ body: [String: Any]) {
+            let raw = (body["name"] as? String) ?? "map"
+            let cleaned = raw.replacingOccurrences(
+                of: "[^A-Za-z0-9]+", with: "-", options: .regularExpression
+            )
+            let file = (cleaned.isEmpty ? "map" : String(cleaned.prefix(40))) + ".json"
+            let json = body["json"] as? String ?? ""
+            guard let window = webView?.window else { return }
+            let panel = NSSavePanel()
+            panel.allowedContentTypes = [.json]
+            panel.nameFieldStringValue = file
+            panel.title = "Save a copy"
+            panel.beginSheetModal(for: window) { response in
+                guard response == .OK, let url = panel.url else { return }
+                try? json.write(to: url, atomically: true, encoding: .utf8)
+            }
+        }
+
+        private func openForgeFile() {
+            guard let window = webView?.window else { return }
+            let panel = NSOpenPanel()
+            panel.allowedContentTypes = [.json]
+            panel.canChooseDirectories = false
+            panel.allowsMultipleSelection = false
+            panel.title = "Load a copy"
+            panel.beginSheetModal(for: window) { response in
+                guard response == .OK, let url = panel.url else { return }
+                guard let data = try? Data(contentsOf: url), data.count < 2_000_000 else { return }
+                let b64 = data.base64EncodedString()
+                self.eval("RA.forge&&RA.forge.ingest64(\"\(b64)\")")
             }
         }
 

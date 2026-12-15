@@ -1,6 +1,6 @@
 # Radiant Arena Help
 
-**Version 1.2.13**
+**Version 1.3.2**
 
 A fast arena deathmatch shooter. Four maps, bots, nine guns. Original work. Not affiliated with Epic Games.
 
@@ -8,7 +8,7 @@ Open this from the project, or use **Help → Controls** in the app.
 
 ## Start a match
 
-1. Pick **FOUNDRY**, **AETHER**, **WAREHOUSE**, or **CARRIER**
+1. Pick **FOUNDRY**, **AETHER**, **WAREHOUSE**, **CARRIER**, or a map you built in **MAP FORGE**
 2. Set the mode. **Deathmatch** is a frag race. **Capture** is blue versus red
 3. Set bot count (1–7) and skill (Novice / Skilled / Insane)
 4. Set the limit. Deathmatch uses frags (10 / 20 / 30). Capture uses captures (3 / 5 / 8)
@@ -80,6 +80,25 @@ The flags stand in the Foundry corners, on the ground floor of each Aether tower
 - **DM-Carrier** — a ship larger than the warehouse, two decks joined by corridors. Engineering burns around a live core. Crew quarters and command are upstairs. One shuttle sits in a small bay. The bay door is a force field and it starts closed. Stand at the console in the next room and press **F**, or shoot the switch, to drop it. Anyone still in the bay is blown into space. The same control raises the field. Bots drop it to vent an enemy when no teammate is in the bay, raise it to save a teammate, and raise it again once the bay is empty, including in capture. Standing in the core burns you. The deck past the warning line is solid. The shuttle bay is the only way into space
 
 Bots follow those routes. In the warehouse they ride the hoist from the center hall, and on Aether they take the center pad up to the bridge. Wing routes still use the stairs. They walk up to the weapon pickups. In a fight on open ground they run a straight line, then hold a short step to one side. In capture a route starts from a waypoint on their own floor that they can see, so a wall does not pin them.
+
+## Map Forge
+
+**MAP FORGE** on the lobby builds a map by dragging. You do not write code.
+
+| Control | Action |
+|---------|--------|
+| Left drag | Use the tool (floor, wall, block, lava) |
+| Click | Place stairs, a spawn, an item, a pad, a light, or a flag |
+| Right drag | Look around |
+| Scroll | Zoom |
+| `W A S D` | Slide the view |
+| `[` `]` | Working level down / up |
+| `1`–`0`, `L`, `G`, `X` | Tools: look through light, then lava, flag, erase |
+| Undo | UNDO, or Command-Z |
+
+The top of a new floor is the working level. Walls and blocks sit on that level. Stairs climb toward **AIM** by the **RISE**. Put the top step on the upper floor. A gold pad launches you; leave a path around it. Lava does not cut a hole. Paint the floor as separate slabs, leave a gap, drop the level, and paint the pool in the gap.
+
+**Bot paths** marks the floors the bots can walk. Leave it on. Blue flag, then red flag, both on a floor. The forge checks the routes. It names a spawn with nothing under it, a flag or an item the spawns cannot reach, and a floor the paths never join. The two flags need a route between them, including a stair or a jump pad. **PLAY THIS MAP** starts the match once those are fixed. The map is kept on this Mac and shows up in the map row. **SAVE A COPY** and **LOAD A COPY** move it as a file. **LOOK** picks the sky and the music: Foundry, Aether, Warehouse, or Carrier.
 
 ## Audio
 

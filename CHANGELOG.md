@@ -5,6 +5,24 @@ All notable changes to **Radiant Arena** are documented here.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project aims to follow [Semantic Versioning](https://semver.org/).
 
+## [1.3.2] - 2026-12-13
+
+### Added
+
+- Map Forge checks the routes before a match. It names a spawn with nothing under it, an item or a flag the fighters cannot reach, and a floor the paths never join. Two flags with no route between them no longer start a match
+
+## [1.3.1] - 2026-12-13
+
+### Fixed
+
+- On Foundry, bots no longer stall on the pillars at the corners of the pit. Losing sight of an enemy behind a pillar was turning them around, and the next step of the route aimed them into that pillar
+
+## [1.3.0] - 2026-12-13
+
+### Added
+
+- **Map Forge** in the lobby. Drag floors, walls, blocks, stairs, spawns, items, jump pads, lights, lava, and the two flags. Bot paths fill in on the floors. The map is saved on this Mac and shows up in the map row. SAVE A COPY and LOAD A COPY move it as a file. No code
+
 ## [1.2.13] - 2026-12-13
 
 ### Fixed
