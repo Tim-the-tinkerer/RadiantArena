@@ -5,6 +5,19 @@ All notable changes to **Radiant Arena** are documented here.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project aims to follow [Semantic Versioning](https://semver.org/).
 
+## [1.3.3] - 2026-12-15
+
+### Fixed
+
+- A Command shortcut no longer leaves you running or firing. Letting go of the key or the mouse button still reaches the game
+- Map Forge will not start a map with no spawn. A map with one flag keeps that flag
+- A hurt bot no longer stands on an armor plate it is already full on, and a hoist ride does not follow it into the next life
+- A shot that does no damage no longer shoves. Teammates and a marine who just spawned stay put. Your own rocket still jumps
+- An empty gun switches to the Enforcer, then to the Gauntlet. Instagib and Rail stay on the rail
+- The sludge gun's fat glob covers the puddle it leaves. The small blob stays small
+- FIRST BLOOD is called once a match
+- A self-frag that spends the winning point in that same moment does not end the match
+
 ## [1.3.2] - 2026-12-13
 
 ### Added

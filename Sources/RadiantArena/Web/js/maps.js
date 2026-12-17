@@ -2123,6 +2123,33 @@ window.RA = window.RA || {};
     return [[-6, 0, 0], [6, 0, 0]];
   }
 
+  // One flag the player already placed stays put. Only the missing flag is chosen.
+  function forgeMateFlag(world, kept) {
+    const wps = world.waypoints;
+    let best = -1;
+    let mate = null;
+    for (let i = 0; i < wps.length; i++) {
+      if (Math.abs(wps[i].y - kept[1]) > 2) continue;
+      const d = Math.hypot(wps[i].x - kept[0], wps[i].z - kept[2]);
+      if (d < 1.5) continue;
+      if (d > best) {
+        best = d;
+        mate = [wps[i].x, wps[i].y, wps[i].z];
+      }
+    }
+    if (mate && best >= 6) return mate;
+    return [kept[0] + 8, kept[1], kept[2]];
+  }
+
+  function forgeFillFlags(world, existing) {
+    const flags = existing || [];
+    if (flags.length === 1 && flags[0]) {
+      const kept = [flags[0][0], flags[0][1], flags[0][2]];
+      return [kept, forgeMateFlag(world, kept)];
+    }
+    return forgeFarFlags(world);
+  }
+
   function forgeNearWp(world, flag) {
     let best = 1e9;
     const wps = world.waypoints;
@@ -2214,7 +2241,7 @@ window.RA = window.RA || {};
     if (def.autoPaths !== false) fillWalk(world);
     else (def.waypoints || []).forEach(function (p) { wp(world, p[0], p[1], p[2]); });
 
-    if (!def.flags || def.flags.length < 2) def.flags = forgeFarFlags(world);
+    if (!def.flags || def.flags.length < 2) def.flags = forgeFillFlags(world, def.flags);
     RA.FLAG_HOMES[def.id] = def.flags;
     def.flags.forEach(function (f) { forgeNearWp(world, f); });
     world.flagHomes = def.flags.map(function (f) { return [f[0], f[1], f[2]]; });
@@ -2454,6 +2481,7 @@ window.RA = window.RA || {};
     let home = -1;
     let homeSpawn = -1;
     const spawns = world.spawns || [];
+    if (!spawns.length) issues.push("Place a spawn.");
     for (let i = 0; i < spawns.length; i++) {
       const s = spawns[i].pos;
       const label = "Spawn " + (i + 1);

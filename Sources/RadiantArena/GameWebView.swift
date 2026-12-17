@@ -218,8 +218,19 @@ struct GameWebView: NSViewRepresentable {
         }
 
         private func handle(_ event: NSEvent) -> NSEvent? {
+            // Command shortcuts stay with the menu. A key or button that is
+            // already down still has to release, or the marine keeps running
+            // and the gun keeps firing after a shortcut such as full screen.
             if event.modifierFlags.contains(.command) {
-                return event
+                switch event.type {
+                case .keyUp, .leftMouseUp, .rightMouseUp:
+                    break
+                case .flagsChanged:
+                    let control = event.modifierFlags.contains(.control)
+                    if control == controlDown { return event }
+                default:
+                    return event
+                }
             }
 
             switch event.type {

@@ -174,8 +174,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     @objc private func showAbout(_ sender: Any?) {
         let info = Bundle.main.infoDictionary
-        let version = info?["CFBundleShortVersionString"] as? String ?? "1.3.2"
-        let build = info?["CFBundleVersion"] as? String ?? "20"
+        let version = info?["CFBundleShortVersionString"] as? String ?? "1.3.3"
+        let build = info?["CFBundleVersion"] as? String ?? "21"
         var options: [NSApplication.AboutPanelOptionKey: Any] = [
             .applicationName: "Radiant Arena",
             .version: version,
@@ -226,6 +226,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 MAP FORGE in the lobby builds a map by dragging
                 floors, walls, stairs, and items. No code.
                 Saved maps join the map row. SAVE A COPY keeps a file.
+                A map needs a spawn. One flag is kept.
+
+                A hurt bot leaves a full armor plate.
+                A hoist ride ends with that life.
+                A denied hit does not shove. Your own rocket still jumps.
+                An empty gun falls back to the Gauntlet.
+                The fat sludge glob covers its puddle.
+                FIRST BLOOD is once a match.
+                A self-frag that spends the winning point
+                does not end the match.
+                A Command shortcut releases the key you let go.
 
                 Lava names the pit. A death you charge to yourself
                 costs a frag. Switching away pauses the match.
@@ -260,6 +271,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         Scoreboard      Tab
         Bay field       F at the carrier console, or shoot the switch
         Leave the app   Pauses the match and releases the mouse
+        Command         Menu shortcuts still release the key you let go
         In-game menu    Esc or P
         Resume          Esc, P, Enter, or RESUME MATCH
         Main menu       M, or MAIN MENU on the pause screen

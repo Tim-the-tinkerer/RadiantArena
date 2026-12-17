@@ -1,6 +1,6 @@
 # Radiant Arena
 
-**Version 1.3.2** — a native macOS arena deathmatch shooter.
+**Version 1.3.3** — a native macOS arena deathmatch shooter.
 
 Fast movement, colored lighting, and a full weapon rack in four purpose-built 3D maps. Bots hunt, strafe, and contest pickups. Rendered in WebGL as a 1999-style tournament FPS with Lambert lighting and additive combat FX.
 
@@ -44,13 +44,13 @@ You spawn with an Enforcer and Impact Gauntlet. Check **Random starter weapons**
 3. **DM-Warehouse** — tall depot of rooms and catwalks. The belt hits, the gantry load can be shot down, and the hoist knocks the loft lip when it arrives. The hoist can be ridden
 4. **DM-Carrier** — a ship larger than the warehouse. A live core, crew quarters, command, and one shuttle. The reactor deck is solid past the warning line, and standing in the core burns you. The bay door is a force field. Press **F** at the console next door, or shoot the switch, to drop it. Anyone left in the bay is blown out. That bay is the only way into space. Bots drop the field to vent an enemy when no teammate is in the bay, and raise it again when the bay is clear, including in capture
 
-**MAP FORGE** in the lobby builds another map without writing code. Drag a floor, walls, stairs, spawns, and items. The cyan post is north. Bot paths fill in on the floors. PLAY THIS MAP starts the match. The map stays on this Mac and appears in the map row. SAVE A COPY and LOAD A COPY move it as a file. Lava does not cut a hole: leave a gap in the floor, drop the level, and paint the pool there.
+**MAP FORGE** in the lobby builds another map without writing code. Drag a floor, walls, stairs, spawns, and items. The cyan post is north. Bot paths fill in on the floors. PLAY THIS MAP starts the match once there is a spawn and the routes join. A map with one flag keeps that flag. The map stays on this Mac and appears in the map row. SAVE A COPY and LOAD A COPY move it as a file. Lava does not cut a hole: leave a gap in the floor, drop the level, and paint the pool there.
 
 Bots: Kael, Vex, Nyx, Rourke, Sable, Juno, Helix. Skill: Novice · Skilled · Insane.
 
 Press **Esc** or **P** to open the in-game menu. **MAIN MENU** (or **M**) returns to the lobby. **QUIT GAME** exits.
 
-A hit on you flashes the screen and points a chevron at the shooter. A hit on an opponent marks the crosshair, ticks, and prints the damage on them. When a living opponent frags you, the view holds their eyes until you respawn, and a **YOU DIED** card names them. A rocket from someone who has already died, a pit, a fall, or the arena keeps your own view. Lava names the pit. A rocket, a fall, or the pit costs you a frag. Switching away from the app pauses the match and releases the mouse.
+A hit on you flashes the screen and points a chevron at the shooter. A hit on an opponent marks the crosshair, ticks, and prints the damage on them. When a living opponent frags you, the view holds their eyes until you respawn, and a **YOU DIED** card names them. A rocket from someone who has already died, a pit, a fall, or the arena keeps your own view. Lava names the pit. A rocket, a fall, or the pit costs you a frag. A shot that deals no damage does not shove you, and your own rocket still jumps. An empty gun falls back to the Enforcer, then the Gauntlet. The fat sludge glob covers its puddle. FIRST BLOOD is once a match. A self-frag that spends the winning point in that moment does not end it. Switching away from the app pauses the match and releases the mouse. A Command shortcut still releases the key or button you let go.
 
 ## Controls
 
@@ -96,7 +96,7 @@ Health, armor, ammo, and the Nova Core respawn on a timer. The Rail, the Mega, a
 - WebGL arena renderer in a WKWebView macOS app, retina resolution capped at 2, Lambert lighting, fog. Floors, walls, and the sky stay stable as the camera moves
 - Separate first-person gun pass (no wall clipping)
 - Native mouse/keyboard capture in the Mac app
-- Four maps with waypoint bot navigation. Bots climb stairs, ride the warehouse hoist, take the Aether center pad, and use the carrier bay field, then close in a straight line during a fight. In capture a route starts from a waypoint on the bot's own floor that it can see, so a wall does not pin it
+- Four maps with waypoint bot navigation. Bots climb stairs, ride the warehouse hoist, take the Aether center pad, and use the carrier bay field, then close in a straight line during a fight. In capture a route starts from a waypoint on the bot's own floor that it can see, so a wall does not pin it. A hurt bot leaves a full armor plate, and a hoist ride ends with that life
 - Nine weapons with distinct viewmodels, world models, and projectile meshes
 - Armored fighters with a knee-bend walk
 - Muzzle flashes, beams, trails, explosion rings, debris, sparks, screen shake
@@ -107,7 +107,7 @@ Health, armor, ammo, and the Nova Core respawn on a timer. The Rail, the Mega, a
 - Layered procedural SFX, plus a lobby score and a unique score for each map
 - 1–7 bots, three skill levels, random loadouts, and one lobby mutator: Off, Instagib, Rail, or Low G
 - Deathmatch and capture the flag. Capture is blue versus red, with flags on Foundry, Aether, Warehouse, and Carrier
-- Map Forge: a visual map builder in the lobby. Custom maps use a stock sky and score, and bots walk the floors on their own. A match will not start while a spawn, a flag, or an item is cut off from the rest
+- Map Forge: a visual map builder in the lobby. Custom maps use a stock sky and score, and bots walk the floors on their own. A match will not start with no spawn, or while a spawn, a flag, or an item is cut off from the rest. A map with one flag keeps that flag
 - Kill feed, sprees, scoreboard, frag, capture, and time limits
 - In-game menu: resume, return to the lobby, or quit the app
 

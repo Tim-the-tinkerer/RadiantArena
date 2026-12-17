@@ -18,7 +18,7 @@ window.RA = window.RA || {};
   let settings = { map: "foundry", bots: 5, skill: "skilled", frags: 20, caps: 5, mode: "dm", random: true, sens: 1, mut: "off" };
   const LOW_G = 0.45;
   const TEAM_COLOR = [0x3a7cff, 0xe23b3b];
-  let matchTime = 600, matchLimit = 20, matchOver = false;
+  let matchTime = 600, matchLimit = 20, matchOver = false, firstBlood = false;
   let teamCaps = [0, 0];
   let fieldCd = 0;
   let viewRecoil = 0, bobT = 0, zooming = false, shake = 0, charging = false;
@@ -418,6 +418,7 @@ window.RA = window.RA || {};
   function startMatch() {
     audio.resume();
     matchOver = false;
+    firstBlood = false;
     keys = {};
     mouseDown = false;
     mouse2 = false;
@@ -608,7 +609,9 @@ window.RA = window.RA || {};
       if (d > 0.05 && !blastSees(a, solids)) continue;
       const fall = 1 - d / radius;
       const dmg = damage * fall * (a === owner ? 0.55 : 1);
-      hurt(a, dmg, owner, cause || "explode");
+      // A teammate or a shielded spawn takes no blast. hurt() rejects those,
+      // and the shove has to reject with it or a denied rocket still launches them.
+      if (!hurt(a, dmg, owner, cause || "explode")) continue;
       tmp.copy(a.pos).add(new THREE.Vector3(0, 0.8, 0)).sub(center).normalize();
       a.vel.addScaledVector(tmp, knock * fall);
       if (a === owner && tmp.y > 0.2) a.vel.y += knock * fall * 0.45;
@@ -755,6 +758,9 @@ window.RA = window.RA || {};
       if (actor.weapon !== "enforcer" && actor.loadout.enforcer > 0) {
         actor.weapon = "enforcer";
         if (actor.isPlayer) rebuildViewmodel();
+      } else if (actor.weapon !== "gauntlet" && actor.loadout.gauntlet > 0) {
+        actor.weapon = "gauntlet";
+        if (actor.isPlayer) rebuildViewmodel();
       }
       return;
     }
@@ -795,8 +801,7 @@ window.RA = window.RA || {};
       wave.lookAt(eye.clone().add(look));
       addFx(wave, 0.12, { grow: 1.8 });
       const hit = rayActors(eye, look, w.range, actor);
-      if (hit) {
-        hurt(hit.actor, alt ? w.altDamage : w.damage, actor, w.id);
+      if (hit && hurt(hit.actor, alt ? w.altDamage : w.damage, actor, w.id)) {
         hit.actor.vel.addScaledVector(look, w.knock);
       }
       return;
@@ -1187,9 +1192,9 @@ window.RA = window.RA || {};
   }
 
   function hurt(target, amount, attacker, kind) {
-    if (!target || target.dead || amount <= 0) return;
-    if (target.spawnProtect > 0 && attacker !== target) return;
-    if (attacker && attacker !== target && attacker.team != null && attacker.team === target.team) return;
+    if (!target || target.dead || amount <= 0) return false;
+    if (target.spawnProtect > 0 && attacker !== target) return false;
+    if (attacker && attacker !== target && attacker.team != null && attacker.team === target.team) return false;
     let dmg = amount;
     if (settings.mut === "instagib" && kind === "rail") {
       target.armor = 0;
@@ -1206,6 +1211,15 @@ window.RA = window.RA || {};
     if (target.isPlayer) registerHit(dmg, amount, attacker, kind);
     else if (attacker && attacker.isPlayer) confirmHit(target, dmg > 0.5 ? dmg : amount, killed);
     if (killed) kill(target, attacker, kind);
+    return true;
+  }
+
+  function fragLimitReached() {
+    if (settings.mode === "ctf") return false;
+    for (let i = 0; i < actors.length; i++) {
+      if (actors[i].frags >= matchLimit) return true;
+    }
+    return false;
   }
 
   function kill(target, attacker, kind) {
@@ -1227,7 +1241,10 @@ window.RA = window.RA || {};
       atk.spree++;
       if (atk.spree === 3) announce(atk.name + " IS RAMPAGING", true);
       if (atk.spree === 5) announce(atk.name + " IS GODLIKE", true);
-      if (actors.filter((a) => a.frags > 0).length === 1 && atk.frags === 1) announce("FIRST BLOOD");
+      if (!firstBlood && actors.filter((a) => a.frags > 0).length === 1 && atk.frags === 1) {
+        firstBlood = true;
+        announce("FIRST BLOOD");
+      }
     } else if (attacker === target) {
       // A kill charged to the victim costs a frag. Lava is recorded that way, so the pit does too.
       target.frags--;
@@ -1242,7 +1259,6 @@ window.RA = window.RA || {};
     else if (kind === "belt") tag = "  [belt]";
     else if (kind === "gantry") tag = "  [gantry]";
     feed("<b>" + an + "</b>  fragged  <b>" + target.name + "</b>" + tag, you);
-    if (settings.mode !== "ctf" && atk && atk.frags >= matchLimit) matchOver = true;
   }
 
   function respawn(a) {
@@ -1250,6 +1266,7 @@ window.RA = window.RA || {};
     a.spin = 0;
     a.flag = null;
     a.ventT = 0;
+    a.lift = null;
     applySpawnLoadout(a);
     placeActor(a);
     if (a.isPlayer) {
@@ -1373,7 +1390,8 @@ window.RA = window.RA || {};
         for (let k = 0; k < actors.length; k++) {
           const a = actors[k];
           if (a.dead) continue;
-          if (a.pos.distanceTo(p.pos) < 1.1) {
+          // Primary globs are 1.2 and alt globs are 2.4. A flat 1.1 left the alt puddle short of its own radius.
+          if (a.pos.distanceTo(p.pos) < p.radius) {
             hurt(a, p.damage * dt * 3, p.owner, "sludge");
           }
         }
@@ -1891,6 +1909,9 @@ window.RA = window.RA || {};
       if (flash) flash.style.opacity = String(Math.max(0, parseFloat(flash.style.opacity || "0") - dt * 3.6));
       killMsgs.forEach((k) => { k.t -= dt; });
       killMsgs = killMsgs.filter((k) => k.t > 0);
+      // A same-frame self-frag can take the winning point back. The limit is
+      // the score after every hit this frame, not the score at the first kill.
+      if (fragLimitReached()) matchOver = true;
       if (matchOver) endMatch();
     } else if (state === "play" && paused) {
       updateView(0);

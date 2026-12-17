@@ -480,6 +480,9 @@ window.RA = window.RA || {};
 
   RA.updateBot = function (bot, dt, world, actors, skillName, fireCb) {
     if (bot.dead) return;
+    // A hoist or pad ride does not carry into the next life. spawnProtect is
+    // 1.6 on the respawn frame, and this runs after one step of that timer.
+    if (bot.spawnProtect > 1.5) bot.lift = null;
     const skill = RA.SKILL[skillName] || RA.SKILL.skilled;
     bot.speedMul = skill.move;
     bot.thinkT = (bot.thinkT || 0) - dt;
@@ -502,7 +505,8 @@ window.RA = window.RA || {};
         if (!def) continue;
         const want = mode === "weapon"
           ? def.kind === "weapon" && !(bot.loadout[def.weapon] > 0)
-          : def.kind === "health" || def.kind === "armor";
+          : (def.kind === "health" && bot.health < (def.max || 100)) ||
+            (def.kind === "armor" && bot.armor < (def.max || 100));
         if (!want) continue;
         if (Math.hypot(p.pos.x - bot.seekPos.x, p.pos.y - bot.seekPos.y, p.pos.z - bot.seekPos.z) < 0.5) return p;
       }
@@ -558,7 +562,12 @@ window.RA = window.RA || {};
             const p = world.livePickups[i];
             if (!p.alive) continue;
             const def = RA.pickupDef[p.type];
-            if (!def || (def.kind !== "health" && def.kind !== "armor")) continue;
+            if (!def) continue;
+            if (def.kind === "health") {
+              if (bot.health >= (def.max || 100)) continue;
+            } else if (def.kind === "armor") {
+              if (bot.armor >= (def.max || 100)) continue;
+            } else continue;
             const d = bot.pos.distanceTo(p.pos);
             if (d < bd) { bd = d; best = nearestWp(world, p.pos); seekPos = p.pos; bot.seekType = p.type; }
           }
