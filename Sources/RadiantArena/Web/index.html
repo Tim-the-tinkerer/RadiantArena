@@ -97,29 +97,62 @@
         <h1>RADIANT<br/>ARENA</h1>
         <p class="tagline">Colored light. Fast guns. No camping.</p>
 
-        <label class="field">
+        <div class="field">
           <span>MAP</span>
-          <div class="seg" id="map-seg">
-            <button type="button" data-map="foundry" class="on">FOUNDRY</button>
-            <button type="button" data-map="aether">AETHER</button>
-            <button type="button" data-map="warehouse">WAREHOUSE</button>
-            <button type="button" data-map="carrier">CARRIER</button>
-          </div>
+          <select id="map-pick">
+            <option value="foundry">DM-FOUNDRY</option>
+            <option value="aether">DM-AETHER</option>
+            <option value="warehouse">DM-WAREHOUSE</option>
+            <option value="carrier">DM-CARRIER</option>
+          </select>
+          <p class="map-blurb" id="map-blurb">Molten channels, catwalks, and a risky center. Close quarters with vertical fights.</p>
+        </div>
+
+        <label class="field">
+          <span>MODE</span>
+          <select id="mode-pick">
+            <option value="dm" selected>DEATHMATCH</option>
+            <option value="tdm">TEAM DM</option>
+            <option value="ctf">CAPTURE</option>
+          </select>
         </label>
 
         <label class="field">
-          <span>MODE <em id="mode-label">FRAGS</em></span>
-          <div class="seg" id="mode-seg">
-            <button type="button" data-mode="dm" class="on">DEATHMATCH</button>
-            <button type="button" data-mode="ctf">CAPTURE</button>
-          </div>
+          <span>BOTS</span>
+          <select id="bot-count">
+            <option value="1">1</option>
+            <option value="2">2</option>
+            <option value="3">3</option>
+            <option value="4">4</option>
+            <option value="5" selected>5</option>
+            <option value="6">6</option>
+            <option value="7">7</option>
+          </select>
         </label>
 
         <label class="field">
-          <span>BOTS <em id="bot-count-label">5</em></span>
-          <input id="bot-count" type="range" min="1" max="7" value="5" />
+          <span id="limit-label">FRAG LIMIT</span>
+          <select id="limit-pick">
+            <option value="10">10</option>
+            <option value="20" selected>20</option>
+            <option value="30">30</option>
+          </select>
         </label>
 
+        <button id="btn-settings" type="button">SETTINGS</button>
+        <button id="btn-forge" type="button">MAP FORGE</button>
+        <button id="btn-start" type="button" class="start">ENTER ARENA</button>
+        <button id="btn-quit-menu" type="button" class="ghost danger">QUIT GAME</button>
+        <p class="hint">WASD move · mouse look · Space jump · double-tap dodge · 1–9 weapons · Tab scores · Esc menu</p>
+      </div>
+    </div>
+
+    <div id="settings" class="hidden">
+      <div class="pause-card">
+        <div class="settings-head">
+          <div class="eyebrow">OPTIONS</div>
+          <h2>SETTINGS</h2>
+        </div>
         <label class="field">
           <span>SKILL</span>
           <div class="seg" id="skill-seg">
@@ -128,21 +161,6 @@
             <button type="button" data-skill="insane">INSANE</button>
           </div>
         </label>
-
-        <label class="field">
-          <span id="limit-label">FRAG LIMIT</span>
-          <div class="seg" id="frag-seg">
-            <button type="button" data-frags="10">10</button>
-            <button type="button" data-frags="20" class="on">20</button>
-            <button type="button" data-frags="30">30</button>
-          </div>
-          <div class="seg off" id="cap-seg">
-            <button type="button" data-caps="3">3</button>
-            <button type="button" data-caps="5" class="on">5</button>
-            <button type="button" data-caps="8">8</button>
-          </div>
-        </label>
-
         <label class="field">
           <span>MUTATOR <em id="mut-label">OFF</em></span>
           <div class="seg" id="mut-seg">
@@ -152,32 +170,19 @@
             <button type="button" data-mut="lowg">LOW G</button>
           </div>
         </label>
-
         <label class="check">
           <input id="random-loadout" type="checkbox" checked />
           <span>Random starter weapons</span>
         </label>
-
         <label class="check">
           <input id="music-mute" type="checkbox" />
           <span>Mute music</span>
         </label>
-
         <label class="field">
           <span>MOUSE <em id="sens-label">1.0</em></span>
           <input id="sens" type="range" min="4" max="24" value="10" />
         </label>
-
-        <button id="btn-forge" type="button">MAP FORGE</button>
-        <button id="btn-start" type="button" class="start">ENTER ARENA</button>
-        <button id="btn-quit-menu" type="button" class="ghost danger">QUIT GAME</button>
-        <p class="hint">WASD move · mouse look · Space jump · double-tap dodge · 1–9 weapons · Tab scores · Esc menu</p>
-      </div>
-      <div class="menu-copy">
-        <div class="map-card">
-          <div class="map-kicker" id="map-kicker">DM-FOUNDRY</div>
-          <div class="map-blurb" id="map-blurb">Molten channels, catwalks, and a risky center. Close quarters with vertical fights.</div>
-        </div>
+        <button id="btn-settings-done" type="button">DONE</button>
       </div>
     </div>
 

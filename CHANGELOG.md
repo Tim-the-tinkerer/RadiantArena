@@ -5,6 +5,23 @@ All notable changes to **Radiant Arena** are documented here.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project aims to follow [Semantic Versioning](https://semver.org/).
 
+## [1.3.12] - 2026-12-19
+
+### Fixed
+
+- In the top view, a click takes the piece on the working level when another piece sits on that square
+
+## [1.3.11] - 2026-12-19
+
+### Added
+
+- Team Deathmatch. You are on blue. Bots fill the smaller side, and a tie goes to red, so an even number of bots leaves red one ahead. The score is every frag on that side added together, against the frag limit. A frag you charge to yourself comes off your side. Teammates do not damage each other. The clock can still end it, and a tie is a draw
+
+### Changed
+
+- The lobby map, mode, bot count, and limit are menus. The description sits under the map menu. A forged map appears in that menu. Capture uses the same limit menu, with 3, 5, or 8
+- Skill, the mutator, random starter weapons, mute music, and mouse look are in Settings. Mute music stays on the pause screen too
+
 ## [1.3.10] - 2026-12-18
 
 ### Added

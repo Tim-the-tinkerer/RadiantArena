@@ -1,6 +1,6 @@
 # Radiant Arena Help
 
-**Version 1.3.10**
+**Version 1.3.12**
 
 A fast arena deathmatch shooter. Four maps, bots, nine guns. Original work. Not affiliated with Epic Games.
 
@@ -8,13 +8,15 @@ Open this from the project, or use **Help → Controls** in the app.
 
 ## Start a match
 
-1. Pick **FOUNDRY**, **AETHER**, **WAREHOUSE**, **CARRIER**, or a map you built in **MAP FORGE**
-2. Set the mode. **Deathmatch** is a frag race. **Capture** is blue versus red
-3. Set bot count (1–7) and skill (Novice / Skilled / Insane)
-4. Set the limit. Deathmatch uses frags (10 / 20 / 30). Capture uses captures (3 / 5 / 8)
-5. Set the mutator. **Off** is a normal match. **Instagib** is the Ion Rail only: click to fire, infinite ammo, and a hit kills through armor. **Rail** is the Ion Rail only, with the normal charge, 90 damage, and limited ammo. **Low G** lightens gravity, so a jump hangs longer. Jump speed and jump-pad launches stay the same. Instagib and Rail hide the other guns and turn off **Random starter weapons**
-6. Optional, when the mutator is Off or Low G: **Random starter weapons** — you and the bots each roll two extra guns at the start and after every respawn
-7. Click **ENTER ARENA** or press **Enter**
+1. Pick a map from the menu. **Foundry**, **Aether**, **Warehouse**, **Carrier**, or a map you built in **MAP FORGE**. The description sits under that menu
+2. Set the mode. **Deathmatch** is a frag race. **Team Deathmatch** is blue versus red, and the side's frags count together. **Capture** is blue versus red
+3. Set bot count (1–7)
+4. Set the limit. Deathmatch and Team Deathmatch use frags (10 / 20 / 30). Capture uses captures (3 / 5 / 8)
+5. Click **ENTER ARENA** or press **Enter**
+
+**SETTINGS** on the lobby holds skill, the mutator, random starter weapons, mute music, and mouse look. **DONE**, Esc, or Enter closes it. Enter on the lobby still starts the match.
+
+Skill is Novice, Skilled, or Insane. The mutator is **Off**, **Instagib**, **Rail**, or **Low G**. Off is a normal match. Instagib is the Ion Rail only: click to fire, infinite ammo, and a hit kills through armor. Rail is the Ion Rail only, with the normal charge, 90 damage, and limited ammo. Low G lightens gravity, so a jump hangs longer. Jump speed and jump-pad launches stay the same. Instagib and Rail hide the other guns and turn off **Random starter weapons**. When the mutator is Off or Low G, that box gives you and the bots two extra guns at the start and after every respawn. Mouse is look sensitivity.
 
 ## Leave a match
 
@@ -64,6 +66,10 @@ When your shot lands, a yellow X opens around the crosshair, a tick plays, and t
 
 When a living opponent frags you, the view switches to their eyes until you respawn, and a **YOU DIED** card names them and the weapon. A rocket from someone who has already died, a pit, a fall, or the arena keeps your own view. Lava names the pit. A rocket, a fall, or the pit costs a frag. FIRST BLOOD is called once a match. A self-frag that spends the winning point in that same moment does not end the match. A bar counts down, then you respawn.
 
+## Team deathmatch
+
+You are blue. Bots fill the smaller side, and a tie goes to red, so an even number of bots leaves red one ahead. The score line reads **BLUE** and **RED**. Each number is that side's frags added together. A frag you charge to yourself comes off your side. The first side to the frag limit wins. The clock still ends the match. Equal frags is a draw. Shots and splash from a teammate do not hurt you. Your own rockets still do.
+
 ## Capture the flag
 
 You are blue. Bots fill the smaller side, and a tie goes to red, so an even number of bots leaves red one ahead. The score line reads **BLUE** and **RED**. While you carry the flag, the ammo line reads **FLAG**.
@@ -100,7 +106,7 @@ Bots follow those routes. In the warehouse they ride the hoist from the center h
 | `1` LOOK, `2` SELECT, `3` FLOOR, `4` WALL, `O` DOOR | Then `5` BLOCK, `6` STAIRS, `7` SPAWN, `8` ITEM, `9` PAD, `0` LIGHT, `L` LAVA, `G` FLAG, `X` ERASE |
 | Undo | UNDO, or Command-Z |
 
-The top of a new floor is the working level. Walls and blocks sit on that level. A floor, wall, block, or pool grows through the cursor when the drag is short, and the edges stay on the grid. Stairs climb toward **AIM** by the **RISE**. Put the top step on the upper floor. A spawn faces **AIM**. The post shows that facing, and a square inside a wall steps to the nearest open one. A light hangs on the cross. The ghost shows that spot, under the ceiling when there is one, and a ring stays on the square. **SELECT** takes the piece or its name. The panel shows a spawn's number, position, and facing. A wall or a floor shows its corners and its size. Drag moves it on the grid, and the release uses the square under the pointer. Back on the square you grabbed, the piece stays. N, E, S, and W move it one square. A route line that names a spawn shows that spawn. The preview is the item or the footprint the release will place. A roof gives way to the piece under the cursor. A wall that is up stays the wall.
+The top of a new floor is the working level. Walls and blocks sit on that level. A floor, wall, block, or pool grows through the cursor when the drag is short, and the edges stay on the grid. Stairs climb toward **AIM** by the **RISE**. Put the top step on the upper floor. A spawn faces **AIM**. The post shows that facing, and a square inside a wall steps to the nearest open one. A light hangs on the cross. The ghost shows that spot, under the ceiling when there is one, and a ring stays on the square. **SELECT** takes the piece or its name. The panel shows a spawn's number, position, and facing. A wall or a floor shows its corners and its size. Drag moves it on the grid, and the release uses the square under the pointer. Back on the square you grabbed, the piece stays. N, E, S, and W move it one square. A route line that names a spawn shows that spawn. The preview is the item or the footprint the release will place. A roof gives way to the piece under the cursor. With north up, a click takes the piece on the working level when another piece sits on that square. A wall that is up stays the wall.
 
 **DOOR** (O) cuts a walk through the wall you click. The opening starts at the floor, with a header above it. Slide it along the wall, or erase it. Moving the wall carries the door. A door in a corner stays with the wall you cut, and a door on a high or low wall stays there when the map is reloaded.
 
@@ -108,8 +114,8 @@ The top of a new floor is the working level. Walls and blocks sit on that level.
 
 The key on the left names every item, in the same color as the piece. A placed item wears that name. A gold pad launches you; leave a path around it. Lava does not cut a hole. Paint the floor as separate slabs, leave a gap, drop the level, and paint the pool in the gap.
 
-**Bot paths** marks the floors the bots can walk. Leave it on. Blue flag, then red flag, both on a floor. Place a spawn. A map with one flag keeps that flag, and the forge fills in the other. The forge checks the routes. It names a spawn with nothing under it, a missing spawn, a flag or an item the spawns cannot reach, and a floor the paths never join. The two flags need a route between them, including a stair or a jump pad. **PLAY THIS MAP** starts the match once those are fixed. The map is kept on this Mac and shows up in the map row. **SAVE A COPY** and **LOAD A COPY** move it as a file. **LOOK** picks the sky and the music: Foundry, Aether, Warehouse, or Carrier.
+**Bot paths** marks the floors the bots can walk. Leave it on. Blue flag, then red flag, both on a floor. Place a spawn. A map with one flag keeps that flag, and the forge fills in the other. The forge checks the routes. It names a spawn with nothing under it, a missing spawn, a flag or an item the spawns cannot reach, and a floor the paths never join. The two flags need a route between them, including a stair or a jump pad. **PLAY THIS MAP** starts the match once those are fixed. The map is kept on this Mac and shows up in the map menu. **SAVE A COPY** and **LOAD A COPY** move it as a file. **LOOK** picks the sky and the music: Foundry, Aether, Warehouse, or Carrier.
 
 ## Audio
 
-The lobby plays its own score. Foundry, Aether, Warehouse, and Carrier each have a different score that starts with the match and keeps playing through pause and the results card. Returning to the lobby brings the lobby theme back. Gunshots stay louder than the music. **Mute music** in the lobby or on the pause screen silences the score and leaves the shots and the announcer. The choice is kept. If the system is waiting for a click, the first click in the lobby starts the theme.
+The lobby plays its own score. Foundry, Aether, Warehouse, and Carrier each have a different score that starts with the match and keeps playing through pause and the results card. Returning to the lobby brings the lobby theme back. Gunshots stay louder than the music. **Mute music** in **SETTINGS** or on the pause screen silences the score and leaves the shots and the announcer. The choice is kept. If the system is waiting for a click, the first click in the lobby starts the theme.

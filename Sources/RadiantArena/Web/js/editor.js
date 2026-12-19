@@ -1145,15 +1145,21 @@ window.RA = window.RA || {};
     return !!(h && h.kind === "box" && doc && RA.forgeIsLid(doc.boxes[h.index], doc.boxes, levelY));
   }
 
+  function hitFloor(h) {
+    if (!h || !doc || !RA.forgePieceFloor) return null;
+    const list = listFor(h.kind);
+    if (!list) return null;
+    return RA.forgePieceFloor(h.kind, list[h.index]);
+  }
+
   // A click that misses the body but passes near it. Walls stay on the ray hit.
-  function nearestMarker(ray) {
-    if (!ray || !doc || !RA.forgeMarkPoint) return null;
+  function markerCandidates(ray) {
+    if (!ray || !doc || !RA.forgeMarkPoint) return [];
     const kinds = ["pickup", "spawn", "flag", "pad", "light"];
     const reach2 = 0.95 * 0.95;
     const origin = ray.origin;
     const dir = ray.direction;
-    let best = null;
-    let bestD = reach2;
+    const found = [];
     for (let k = 0; k < kinds.length; k++) {
       const kind = kinds[k];
       const list = listFor(kind) || [];
@@ -1170,16 +1176,31 @@ window.RA = window.RA || {};
         const pz = origin.z + dir.z * t;
         const dd = (px - pt.x) * (px - pt.x) + (py - pt.y) * (py - pt.y) + (pz - pt.z) * (pz - pt.z);
         if (dd > reach2) continue;
-        if (best && (dd > bestD + 1e-6 || (Math.abs(dd - bestD) <= 1e-6 && t >= best.dist))) continue;
-        bestD = dd;
-        best = { kind: kind, index: i, dist: t, point: { x: pt.x, y: pt.y, z: pt.z } };
+        found.push({ kind: kind, index: i, dist: t, miss: dd, point: { x: pt.x, y: pt.y, z: pt.z } });
       }
+    }
+    return found;
+  }
+
+  function nearestMarker(ray) {
+    const found = markerCandidates(ray);
+    let best = null;
+    for (let i = 0; i < found.length; i++) {
+      const h = found[i];
+      if (best && (h.miss > best.miss + 1e-6 || (Math.abs(h.miss - best.miss) <= 1e-6 && h.dist >= best.dist))) continue;
+      best = h;
     }
     return best;
   }
 
   function pickReach(ev) {
     const hits = collectHits(ev);
+    if (topView && RA.forgePreferLevel) {
+      const cands = hits.slice();
+      const marks = markerCandidates(raycaster.ray);
+      for (let i = 0; i < marks.length; i++) cands.push(marks[i]);
+      return RA.forgePreferLevel(cands, levelY, hitFloor);
+    }
     const marker = nearestMarker(raycaster.ray);
     if (!RA.forgeChoosePick) return hits.length ? hits[0] : null;
     return RA.forgeChoosePick(hits, marker, hitIsLid, hitIsSlab) || null;

@@ -2320,6 +2320,49 @@ window.RA = window.RA || {};
     return lid;
   };
 
+  // The floor a piece was placed on. A pickup and a pad sit just above it.
+  RA.forgePieceFloor = function (kind, obj) {
+    if (!obj || !kind) return null;
+    if (kind === "flag") {
+      const y = obj[1];
+      return y != null && y === y ? y : null;
+    }
+    if (kind === "box") {
+      if (obj.y0 == null || obj.y1 == null || obj.y0 !== obj.y0 || obj.y1 !== obj.y1) return null;
+      return RA.forgeBoxSlab(obj) ? obj.y1 : obj.y0;
+    }
+    if (kind === "stair") return obj.y0 != null && obj.y0 === obj.y0 ? obj.y0 : null;
+    if (kind === "door" || kind === "lava") return obj.y != null && obj.y === obj.y ? obj.y : null;
+    if (obj.y == null || obj.y !== obj.y) return null;
+    if (kind === "pickup") return obj.y - 0.45;
+    if (kind === "pad") return obj.y - 0.02;
+    return obj.y;
+  };
+
+  // Top view looks straight down, so the higher piece is the nearer hit.
+  // Keep the one on the working level. A tie keeps the nearer hit.
+  RA.forgePreferLevel = function (hits, storyY, floorOf) {
+    const list = hits || [];
+    const story = storyY != null && storyY === storyY ? storyY : 0;
+    let best = null;
+    let bestGap = Infinity;
+    let bestDist = Infinity;
+    for (let i = 0; i < list.length; i++) {
+      const h = list[i];
+      if (!h || h.dist == null || h.dist !== h.dist) continue;
+      const floor = floorOf ? floorOf(h) : null;
+      const gap = floor == null || floor !== floor ? 1e9 : Math.abs(floor - story);
+      const closer = gap < bestGap - 0.2;
+      const tied = Math.abs(gap - bestGap) <= 0.2;
+      if (!best || closer || (tied && h.dist < bestDist - 1e-4)) {
+        best = h;
+        bestGap = gap;
+        bestDist = h.dist;
+      }
+    }
+    return best;
+  };
+
   RA.normalizeForgeMap = function (raw) {
     if (!raw || typeof raw !== "object") return null;
     let id = String(raw.id || "");

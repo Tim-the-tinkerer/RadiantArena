@@ -474,7 +474,23 @@ window.RA = window.RA || {};
     }
   }
 
+  function settingsOpen() {
+    const el = $("settings");
+    return !!(el && !el.classList.contains("hidden"));
+  }
+
+  function closeSettings() {
+    const el = $("settings");
+    if (el) el.classList.add("hidden");
+  }
+
+  function openSettings() {
+    const el = $("settings");
+    if (el) el.classList.remove("hidden");
+  }
+
   function startMatch() {
+    closeSettings();
     audio.resume();
     matchOver = false;
     firstBlood = false;
@@ -507,7 +523,8 @@ window.RA = window.RA || {};
     if (settings.mode === "ctf") setupFlags();
 
     player = RA.makeActor({ name: "YOU", isPlayer: true, color: 0x3a7cff, hidden: true });
-    if (settings.mode === "ctf") player.team = 0;
+    const sided = settings.mode === "ctf" || settings.mode === "tdm";
+    if (sided) player.team = 0;
     player.caps = 0;
     player.flag = null;
     applySpawnLoadout(player);
@@ -516,19 +533,19 @@ window.RA = window.RA || {};
     rebuildViewmodel();
 
     let redN = 0;
-    let blueN = settings.mode === "ctf" ? 1 : 0;
+    let blueN = sided ? 1 : 0;
     for (let i = 0; i < settings.bots; i++) {
       let team = 0;
-      if (settings.mode === "ctf") {
+      if (sided) {
         team = captureTeam(redN, blueN);
         if (team === 1) redN++;
         else blueN++;
       }
       const bot = RA.makeActor({
         name: RA.BOT_NAMES[i % RA.BOT_NAMES.length],
-        color: settings.mode === "ctf" ? TEAM_COLOR[team] : RA.BOT_COLORS[i % RA.BOT_COLORS.length],
+        color: sided ? TEAM_COLOR[team] : RA.BOT_COLORS[i % RA.BOT_COLORS.length],
       });
-      if (settings.mode === "ctf") bot.team = team;
+      if (sided) bot.team = team;
       bot.caps = 0;
       bot.flag = null;
       applySpawnLoadout(bot);
@@ -573,7 +590,8 @@ window.RA = window.RA || {};
     document.body.classList.add("playing");
     const banner = { instagib: "INSTAGIB", rail: "RAIL ONLY", lowg: "LOW GRAVITY" };
     const fight = banner[settings.mut] || "FIGHT";
-    announce(settings.mode === "ctf" ? (banner[settings.mut] ? fight + "  ·  CAPTURE" : "CAPTURE") : fight);
+    const modeName = settings.mode === "ctf" ? "CAPTURE" : settings.mode === "tdm" ? "TEAM" : "";
+    announce(modeName ? (banner[settings.mut] ? fight + "  ·  " + modeName : modeName) : fight);
     audio.musicMatch((world && world.score) || settings.map);
     renderWeaponBar();
     const canvas = $("view");
@@ -1449,8 +1467,17 @@ window.RA = window.RA || {};
     return true;
   }
 
+  function teamFrags(team) {
+    let n = 0;
+    for (let i = 0; i < actors.length; i++) {
+      if (actors[i].team === team) n += actors[i].frags;
+    }
+    return n;
+  }
+
   function fragLimitReached() {
     if (settings.mode === "ctf") return false;
+    if (settings.mode === "tdm") return teamFrags(0) >= matchLimit || teamFrags(1) >= matchLimit;
     for (let i = 0; i < actors.length; i++) {
       if (actors[i].frags >= matchLimit) return true;
     }
@@ -1577,6 +1604,16 @@ window.RA = window.RA || {};
       for (let i = 0; i < ranked.length; i++) {
         const a = ranked[i];
         lines.push((a.team === 1 ? "RED" : "BLUE") + "  " + a.name + " — " + (a.caps || 0) + " caps / " + a.frags + " frags");
+      }
+      $("results-table").innerHTML = lines.join("<br/>");
+    } else if (settings.mode === "tdm") {
+      const blue = teamFrags(0), red = teamFrags(1);
+      $("results-title").textContent = blue > red ? "YOU WIN" : red > blue ? "RED WINS" : "DRAW";
+      const lines = ["BLUE " + blue + "  ·  RED " + red];
+      ranked.sort((a, b) => (a.team - b.team) || (b.frags - a.frags) || (a.deaths - b.deaths));
+      for (let i = 0; i < ranked.length; i++) {
+        const a = ranked[i];
+        lines.push((a.team === 1 ? "RED" : "BLUE") + "  " + a.name + " — " + a.frags + " frags / " + a.deaths + " deaths");
       }
       $("results-table").innerHTML = lines.join("<br/>");
     } else {
@@ -2114,6 +2151,12 @@ window.RA = window.RA || {};
         "<div class='" + (a.team === 1 ? "foe" : "me") + "'>" + (a.caps || 0) + "  " + a.name + "</div>"
       ).join(""), "innerHTML");
       hudSet("frag-goal", "BLUE " + teamCaps[0] + "  ·  RED " + teamCaps[1] + "  /  " + matchLimit + (mutName ? "  ·  " + mutName : ""));
+    } else if (settings.mode === "tdm") {
+      const ranked = actors.slice().sort((a, b) => b.frags - a.frags);
+      hudSet("leader-mini", ranked.slice(0, 4).map((a) =>
+        "<div class='" + (a.team === 1 ? "foe" : "me") + "'>" + a.frags + "  " + a.name + "</div>"
+      ).join(""), "innerHTML");
+      hudSet("frag-goal", "BLUE " + teamFrags(0) + "  ·  RED " + teamFrags(1) + "  /  " + matchLimit + (mutName ? "  ·  " + mutName : ""));
     } else {
       const ranked = actors.slice().sort((a, b) => b.frags - a.frags);
       hudSet("leader-mini", ranked.slice(0, 4).map((a) =>
@@ -2154,6 +2197,17 @@ window.RA = window.RA || {};
         ranked.map((a, i) =>
           "<div class='sb-row " + (a.isPlayer ? "me" : "") + "'><span>" + (i + 1) + "</span><span>" +
           (a.team === 1 ? "RED " : "BLUE ") + a.name + "</span><span>" + (a.caps || 0) + "</span><span>" + a.frags + "</span></div>"
+        ).join("");
+      return;
+    }
+    if (settings.mode === "tdm") {
+      $("sb-title").textContent = "TEAM DM";
+      const ranked = actors.slice().sort((a, b) => (a.team - b.team) || (b.frags - a.frags) || (a.deaths - b.deaths));
+      $("sb-rows").innerHTML =
+        "<div class='sb-row head'><span>#</span><span>NAME</span><span>FRAGS</span><span>DEATHS</span></div>" +
+        ranked.map((a, i) =>
+          "<div class='sb-row " + (a.isPlayer ? "me" : "") + "'><span>" + (i + 1) + "</span><span>" +
+          (a.team === 1 ? "RED " : "BLUE ") + a.name + "</span><span>" + a.frags + "</span><span>" + a.deaths + "</span></div>"
         ).join("");
       return;
     }
@@ -2256,51 +2310,71 @@ window.RA = window.RA || {};
     }
   }
 
+  function mapTitle(info) {
+    let title = String((info && info.title) || "CUSTOM");
+    if (settings.mode === "ctf") title = title.replace(/^DM-/, "CTF-");
+    else if (settings.mode === "tdm") title = title.replace(/^DM-/, "TDM-");
+    return title;
+  }
+
   function syncMapCard() {
     const info = RA.MAP_INFO[settings.map] || { title: "CUSTOM", blurb: "A map built in the forge." };
-    $("map-kicker").textContent = settings.mode === "ctf" ? String(info.title).replace(/^DM-/, "CTF-") : info.title;
+    const pick = $("map-pick");
+    if (pick) {
+      [...pick.options].forEach((o) => {
+        const row = RA.MAP_INFO[o.value];
+        if (row) o.textContent = mapTitle(row);
+      });
+      pick.value = settings.map;
+    }
     $("map-blurb").textContent = info.blurb;
   }
 
+  function fillLimit() {
+    const ctf = settings.mode === "ctf";
+    const pick = $("limit-pick");
+    const values = ctf ? [3, 5, 8] : [10, 20, 30];
+    const current = ctf ? settings.caps : settings.frags;
+    pick.innerHTML = "";
+    values.forEach((n) => {
+      const o = document.createElement("option");
+      o.value = String(n);
+      o.textContent = String(n);
+      if (n === current) o.selected = true;
+      pick.appendChild(o);
+    });
+  }
+
   function refreshMapButtons() {
-    const seg = $("map-seg");
-    if (!seg) return;
-    seg.querySelectorAll("[data-custom]").forEach(function (node) { node.remove(); });
+    const pick = $("map-pick");
+    if (!pick) return;
+    pick.querySelectorAll("[data-custom]").forEach(function (node) { node.remove(); });
     const maps = RA.forge ? RA.forge.list() : [];
     maps.forEach(function (def) {
-      const b = document.createElement("button");
-      b.type = "button";
-      b.dataset.map = def.id;
-      b.dataset.custom = "1";
-      b.title = def.title;
-      b.textContent = RA.forge.label(def.title);
-      seg.appendChild(b);
+      const o = document.createElement("option");
+      o.value = def.id;
+      o.dataset.custom = "1";
+      const row = RA.MAP_INFO[def.id] || { title: def.title || "CUSTOM" };
+      o.textContent = mapTitle(row);
+      pick.appendChild(o);
     });
-    [...seg.children].forEach(function (c) { c.classList.toggle("on", c.dataset.map === settings.map); });
+    if ([...pick.options].some((o) => o.value === settings.map)) pick.value = settings.map;
   }
 
   function bindUI() {
     const mapInfo = syncMapCard;
     const syncMode = () => {
       const ctf = settings.mode === "ctf";
-      $("mode-label").textContent = ctf ? "FLAGS" : "FRAGS";
       $("limit-label").textContent = ctf ? "CAPTURES" : "FRAG LIMIT";
-      $("frag-seg").classList.toggle("off", ctf);
-      $("cap-seg").classList.toggle("off", !ctf);
+      fillLimit();
       mapInfo();
     };
-    $("mode-seg").addEventListener("click", (e) => {
-      const b = e.target.closest("button");
-      if (!b) return;
-      settings.mode = b.dataset.mode;
-      [...$("mode-seg").children].forEach((c) => c.classList.toggle("on", c === b));
+    $("mode-pick").addEventListener("change", () => {
+      settings.mode = $("mode-pick").value;
       syncMode();
     });
-    $("map-seg").addEventListener("click", (e) => {
-      const b = e.target.closest("button");
-      if (!b) return;
-      settings.map = b.dataset.map;
-      [...$("map-seg").children].forEach((c) => c.classList.toggle("on", c === b));
+    $("map-pick").addEventListener("change", () => {
+      settings.map = $("map-pick").value;
       mapInfo();
       loadPreview();
     });
@@ -2310,17 +2384,10 @@ window.RA = window.RA || {};
       settings.skill = b.dataset.skill;
       [...$("skill-seg").children].forEach((c) => c.classList.toggle("on", c === b));
     });
-    $("frag-seg").addEventListener("click", (e) => {
-      const b = e.target.closest("button");
-      if (!b) return;
-      settings.frags = parseInt(b.dataset.frags, 10);
-      [...$("frag-seg").children].forEach((c) => c.classList.toggle("on", c === b));
-    });
-    $("cap-seg").addEventListener("click", (e) => {
-      const b = e.target.closest("button");
-      if (!b) return;
-      settings.caps = parseInt(b.dataset.caps, 10);
-      [...$("cap-seg").children].forEach((c) => c.classList.toggle("on", c === b));
+    $("limit-pick").addEventListener("change", () => {
+      const n = parseInt($("limit-pick").value, 10);
+      if (settings.mode === "ctf") settings.caps = n;
+      else settings.frags = n;
     });
     const mutNote = { off: "OFF", instagib: "ONE SHOT", rail: "RAIL ONLY", lowg: "FLOAT" };
     const syncMutator = () => {
@@ -2337,9 +2404,8 @@ window.RA = window.RA || {};
       [...$("mut-seg").children].forEach((c) => c.classList.toggle("on", c === b));
       syncMutator();
     });
-    $("bot-count").addEventListener("input", () => {
+    $("bot-count").addEventListener("change", () => {
       settings.bots = parseInt($("bot-count").value, 10);
-      $("bot-count-label").textContent = String(settings.bots);
     });
     $("sens").addEventListener("input", () => {
       settings.sens = parseInt($("sens").value, 10) / 10;
@@ -2372,6 +2438,11 @@ window.RA = window.RA || {};
     $("music-mute").addEventListener("change", () => applyMusicMute($("music-mute").checked, true));
     $("music-mute-pause").addEventListener("change", () => applyMusicMute($("music-mute-pause").checked, true));
     $("btn-start").addEventListener("click", startMatch);
+    $("btn-settings").addEventListener("click", openSettings);
+    $("btn-settings-done").addEventListener("click", closeSettings);
+    $("settings").addEventListener("click", (e) => {
+      if (e.target === $("settings")) closeSettings();
+    });
     $("btn-forge").addEventListener("click", function () {
       if (RA.forge) RA.forge.open();
     });
@@ -2395,7 +2466,18 @@ window.RA = window.RA || {};
         return;
       }
       if (e.repeat) return;
-      onKey(codeToKey(e), true);
+      const k = codeToKey(e);
+      if (state === "menu" && settingsOpen() && (k === "enter" || k === "escape")) {
+        closeSettings();
+        e.preventDefault();
+        return;
+      }
+      if (state === "menu" && e.target && e.target.tagName === "SELECT") {
+        if (k !== "enter") return;
+        e.target.blur();
+        e.preventDefault();
+      }
+      onKey(k, true);
       if (state === "play") e.preventDefault();
     });
     window.addEventListener("keyup", (e) => {
@@ -2556,8 +2638,13 @@ window.RA = window.RA || {};
   function onKey(k, down) {
     if (!k) return;
     if (state === "forge") return;
+    if (k === "escape" && down && state === "menu" && settingsOpen()) {
+      closeSettings();
+      return;
+    }
     if (k === "enter" && down && state === "menu") {
-      startMatch();
+      if (settingsOpen()) closeSettings();
+      else startMatch();
       return;
     }
     if (k === "tab") {
@@ -2633,6 +2720,7 @@ window.RA = window.RA || {};
   function forgeHost() {
     return {
       enter: function () {
+        closeSettings();
         state = "forge";
         $("menu").classList.add("hidden");
         clearWorld();
