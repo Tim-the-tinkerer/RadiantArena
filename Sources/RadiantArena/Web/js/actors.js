@@ -85,6 +85,24 @@ window.RA = window.RA || {};
     const solids = world.solids;
     const r = a.radius;
 
+    // A low ceiling overlaps the standing box and pins every axis. Crouch
+    // when the short box is clear. A step or a wall still overlaps that
+    // short box, so the standing height and the step-up below stay.
+    if (!a.isPlayer) a.crouch = false;
+    if (a.crouch) a.height = CROUCH;
+    else {
+      a.height = HEIGHT;
+      if (solids) {
+        RA.actorBox(a, bmin, bmax);
+        if (blocked(bmin, bmax, solids)) {
+          a.height = CROUCH;
+          RA.actorBox(a, bmin, bmax);
+          if (blocked(bmin, bmax, solids)) a.height = HEIGHT;
+          else a.crouch = true;
+        }
+      }
+    }
+
     if (a.onGround) {
       const speed = Math.hypot(a.vel.x, a.vel.z);
       if (speed > 0.1) {
@@ -297,6 +315,10 @@ window.RA = window.RA || {};
     const gunHold = new THREE.Group();
     gunHold.position.set(0.02, -0.48, 0.16);
     rightArm.add(gunHold);
+    const gunHoldLeft = new THREE.Group();
+    gunHoldLeft.position.set(-0.02, -0.48, 0.16);
+    leftArm.add(gunHoldLeft);
+    const pose = { dual: false };
 
     const head = new THREE.Group();
     head.position.set(0, 0.5, 0);
@@ -319,14 +341,19 @@ window.RA = window.RA || {};
       rightLeg.rotation.x = -swing;
       left.knee.rotation.x = -0.16 - Math.max(0, swing) * 0.85;
       right.knee.rotation.x = -0.16 - Math.max(0, -swing) * 0.85;
-      leftArm.rotation.x = 0.22 - swing * 0.55;
-      rightArm.rotation.x = -0.35 + swing * 0.1;
+      if (pose.dual) {
+        leftArm.rotation.x = -0.35 - swing * 0.1;
+        rightArm.rotation.x = -0.35 + swing * 0.1;
+      } else {
+        leftArm.rotation.x = 0.22 - swing * 0.55;
+        rightArm.rotation.x = -0.35 + swing * 0.1;
+      }
       torso.rotation.y = Math.sin(t * 9) * 0.05 * sp;
       torso.rotation.z = Math.sin(t * 9) * 0.025 * sp;
       hips.position.y = 0.83 + (onGround ? Math.abs(Math.sin(t * 9)) * 0.035 * sp : 0);
     }
 
-    return { root, visor, gunHold, body: team, flashMats: [team, plate], leftLeg, rightLeg, leftArm, rightArm, torso, head, animate };
+    return { root, visor, gunHold, gunHoldLeft, pose, body: team, flashMats: [team, plate], leftLeg, rightLeg, leftArm, rightArm, torso, head, animate };
   };
 
   RA.makeActor = function (opts) {
@@ -354,6 +381,8 @@ window.RA = window.RA || {};
       spree: 0,
       loadout: { gauntlet: Infinity, enforcer: 50 },
       weapon: "enforcer",
+      enforcers: 1,
+      enfSide: 0,
       fireCd: 0,
       charge: 0,
       spin: 0,
@@ -377,6 +406,7 @@ window.RA = window.RA || {};
   };
 
   RA.pickupDef = {
+    enforcer: { kind: "weapon", weapon: "enforcer", respawn: 0, glow: 0xe8d8a8 },
     shock: { kind: "weapon", weapon: "shock", respawn: 18, glow: 0x7b5cff },
     shard: { kind: "weapon", weapon: "shard", respawn: 18, glow: 0xf0a020 },
     rocket: { kind: "weapon", weapon: "rocket", respawn: 22, glow: 0xff5a3a },

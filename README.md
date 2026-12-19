@@ -1,6 +1,6 @@
 # Radiant Arena
 
-**Version 1.3.3** — a native macOS arena deathmatch shooter.
+**Version 1.3.10** — a native macOS arena deathmatch shooter.
 
 Fast movement, colored lighting, and a full weapon rack in four purpose-built 3D maps. Bots hunt, strafe, and contest pickups. Rendered in WebGL as a 1999-style tournament FPS with Lambert lighting and additive combat FX.
 
@@ -35,22 +35,20 @@ In-app **Help → Controls** and [docs/HELP.md](docs/HELP.md) cover the same bin
 
 ## How to play
 
-**Deathmatch** or **Capture**. Deathmatch is first to the frag limit (10 / 20 / 30) or until the clock hits zero. Capture puts you on blue and the bots on red and blue. Touch the enemy flag, and carry it to your own flag while yours is home. First to 3, 5, or 8 captures wins. The clock can still end it, and a tie is a draw. A dropped flag returns after 25 seconds. Teammates do not damage each other.
+**Deathmatch** or **Capture**. Deathmatch is first to the frag limit (10 / 20 / 30) or until the clock hits zero. Capture puts you on blue. Bots fill the smaller side, and a tie goes to red, so an even number of bots leaves red one ahead. Touch the enemy flag, and carry it to your own flag while yours is home. First to 3, 5, or 8 captures wins. The clock can still end it, and a tie is a draw. A dropped flag returns after 25 seconds. Teammates do not damage each other.
 
-You spawn with an Enforcer and Impact Gauntlet. Check **Random starter weapons** and you and the bots each roll two extra guns at the start and after every respawn. The **Mutator** row is Off, Instagib, Rail, or Low G. Off leaves that loadout alone. Instagib and Rail lock everyone to the Ion Rail and hide the other guns. Low G lightens gravity. Everything else is on the map — fight over it.
+You spawn with an Enforcer and Impact Gauntlet. Pick up a second Enforcer and you hold one in each hand. They share the magazine, and each click fires the next pistol. A respawn returns to one. Check **Random starter weapons** and you and the bots each roll two extra guns at the start and after every respawn. The **Mutator** row is Off, Instagib, Rail, or Low G. Off leaves that loadout alone. Instagib and Rail lock everyone to the Ion Rail and hide the other guns. Low G lightens gravity. Everything else is on the map — fight over it. A death drops the gun that was in hand, with the rounds still in it. Anyone still standing can pick it up. It fades after 25 seconds. The gauntlet stays with the body. A gun that falls into the pit, the core, or an open shuttle bay is gone.
 
 1. **DM-Foundry** — industrial plant, molten pit, catwalks, jump pads
 2. **DM-Aether** — twin towers over a sky fortress, long sightlines. The side doors are a walk in. Gold plates are the jump pads
 3. **DM-Warehouse** — tall depot of rooms and catwalks. The belt hits, the gantry load can be shot down, and the hoist knocks the loft lip when it arrives. The hoist can be ridden
 4. **DM-Carrier** — a ship larger than the warehouse. A live core, crew quarters, command, and one shuttle. The reactor deck is solid past the warning line, and standing in the core burns you. The bay door is a force field. Press **F** at the console next door, or shoot the switch, to drop it. Anyone left in the bay is blown out. That bay is the only way into space. Bots drop the field to vent an enemy when no teammate is in the bay, and raise it again when the bay is clear, including in capture
 
-**MAP FORGE** in the lobby builds another map without writing code. Drag a floor, walls, stairs, spawns, and items. The cyan post is north. Bot paths fill in on the floors. PLAY THIS MAP starts the match once there is a spawn and the routes join. A map with one flag keeps that flag. The map stays on this Mac and appears in the map row. SAVE A COPY and LOAD A COPY move it as a file. Lava does not cut a hole: leave a gap in the floor, drop the level, and paint the pool there.
+**MAP FORGE** in the lobby builds another map without writing code. It opens with north up. The fine grid is one square, and **TOP** brings the orbit back. Drag a floor, walls, a door, stairs, spawns, and items. Pieces sit on the grid, and a release lands on the square under the pointer. The panel names the piece you select. A spawn shows its number, position, and facing, and a wall or a floor shows its corners and its size. A route line that names a spawn shows that spawn, and N, E, S, or W moves it one square. A spawn faces AIM. The key on the left names each item. Bot paths fill in on the floors. PLAY THIS MAP starts the match once there is a spawn and the routes join. A map with one flag keeps that flag. **V** drops the roof so you can work inside. The walls stay put. **O** cuts a door through a wall. The map stays on this Mac and appears in the map row. SAVE A COPY and LOAD A COPY move it as a file. Lava does not cut a hole: leave a gap in the floor, drop the level, and paint the pool there.
 
 Bots: Kael, Vex, Nyx, Rourke, Sable, Juno, Helix. Skill: Novice · Skilled · Insane.
 
 Press **Esc** or **P** to open the in-game menu. **MAIN MENU** (or **M**) returns to the lobby. **QUIT GAME** exits.
-
-A hit on you flashes the screen and points a chevron at the shooter. A hit on an opponent marks the crosshair, ticks, and prints the damage on them. When a living opponent frags you, the view holds their eyes until you respawn, and a **YOU DIED** card names them. A rocket from someone who has already died, a pit, a fall, or the arena keeps your own view. Lava names the pit. A rocket, a fall, or the pit costs you a frag. A shot that deals no damage does not shove you, and your own rocket still jumps. An empty gun falls back to the Enforcer, then the Gauntlet. The fat sludge glob covers its puddle. FIRST BLOOD is once a match. A self-frag that spends the winning point in that moment does not end it. Switching away from the app pauses the match and releases the mouse. A Command shortcut still releases the key or button you let go.
 
 ## Controls
 
@@ -60,7 +58,7 @@ A hit on you flashes the screen and points a chevron at the shooter. A hit on an
 | Mouse | Look (captured in the Mac app) |
 | `Space` | Jump |
 | Double-tap `W A S D` | Dodge |
-| `Control` | Crouch |
+| `Control` | Crouch. Under a low ceiling the crouch stays until there is room to stand |
 | Left mouse | Fire |
 | Right mouse | Alt-fire / Ion Rail zoom |
 | `1`–`9` / wheel | Weapons |
@@ -73,14 +71,14 @@ A hit on you flashes the screen and points a chevron at the shooter. A hit on an
 
 Hold left mouse to charge the **Ion Rail** (rising whine). Instagib skips that charge: one click fires, and the hit kills. Hold to spin up the **Stinger**. Rocket splash hits a fighter next to the blast and will launch you if you shoot the floor. A wall between you and the blast blocks it.
 
-The lobby has its own score. Foundry, Aether, Warehouse, and Carrier each play a different one for the whole match, including pause and the results card.
+The lobby has its own score. Foundry, Aether, Warehouse, and Carrier each play a different one for the whole match, including pause and the results card. Mute music in the lobby or the pause menu. Shots and the announcer stay. The choice is kept.
 
 ## Weapons
 
 | Slot | Gun | Primary | Alt |
 |------|-----|---------|-----|
 | 1 | Impact Gauntlet | Melee smash + shockwave | Heavier knockback |
-| 2 | Enforcer | Hitscan pistol | Heavier shot |
+| 2 | Enforcer | Hitscan pistol. A second one is dual | Heavier shot |
 | 3 | Shock Lance | Instant beam | Slow orb — **beam the orb for a combo** |
 | 4 | Shard Cannon | Pellet spread | Bounce grenade |
 | 5 | Rocket Pod | Splash rocket | Slow grenade |
@@ -89,25 +87,26 @@ The lobby has its own score. Foundry, Aether, Warehouse, and Carrier each play a
 | 8 | Ion Rail | Charged rail | Zoom |
 | 9 | Nova Core | Mini-nuke | Same |
 
-Health, armor, ammo, and the Nova Core respawn on a timer. The Rail, the Mega, and the Nova announce a second before they return. Armor soaks about half of incoming damage. Lava, the void, the carrier's reactor, and an open shuttle bay will kill you. Jump pads are gold plates.
+Health, armor, ammo, and the Nova Core respawn on a timer. An ammo box fills the gun in hand by its own amount: forty Enforcer rounds, fifteen Shock, eight Shard, five rockets, forty-five Stinger, twelve Sludge, four Rail. The Gauntlet and the Nova leave the box. Mega health reaches 200 and wears back to 100. The Rail, the Mega, and the Nova announce a second before they return. Armor soaks about half of incoming damage. Lava, the void, the carrier's reactor, and an open shuttle bay will kill you. Jump pads are gold plates.
 
 ## Features
 
 - WebGL arena renderer in a WKWebView macOS app, retina resolution capped at 2, Lambert lighting, fog. Floors, walls, and the sky stay stable as the camera moves
 - Separate first-person gun pass (no wall clipping)
-- Native mouse/keyboard capture in the Mac app
-- Four maps with waypoint bot navigation. Bots climb stairs, ride the warehouse hoist, take the Aether center pad, and use the carrier bay field, then close in a straight line during a fight. In capture a route starts from a waypoint on the bot's own floor that it can see, so a wall does not pin it. A hurt bot leaves a full armor plate, and a hoist ride ends with that life
+- Native mouse/keyboard capture in the Mac app. A move key the keyboard has released does not keep you walking
+- Four maps with waypoint bot navigation. Bots climb stairs, ride the warehouse hoist, take the Aether center pad, and use the carrier bay field, then close in a straight line during a fight. A miss off that pad, or a fall off the hoist, sends the bot back to a route. In capture a route starts from a waypoint on the bot's own floor that it can see, so a wall does not pin it. They miss some shots, and they keep a gun until the range has clearly changed. A hurt bot leaves a full armor plate, and a hoist ride ends with that life
 - Nine weapons with distinct viewmodels, world models, and projectile meshes
 - Armored fighters with a knee-bend walk
-- Muzzle flashes, beams, trails, explosion rings, debris, sparks, screen shake
+- Muzzle flashes, beams, trails, explosion rings, debris, sparks, screen shake. A large explosion keeps its ring on screen. A hitscan streak follows the shot, including straight up and straight down
 - Hit confirms both ways: incoming direction and damage, outgoing crosshair mark and floating numbers
-- Short death pause on a living killer's view, with their name and weapon, then respawn. A rocket from a dead shooter, a pit, a fall, or the arena keeps your own view. A death you charge to yourself costs a frag
+- Short death pause on a living killer's view, with their name and weapon, then respawn. The gun that was in hand drops, with the rounds left in it, and fades after 25 seconds. A rocket from a dead shooter, a pit, a fall, or the arena keeps your own view. A death you charge to yourself costs a frag
 - The Rail, the Mega, and the Nova light up a second before they return
 - Leaving the app pauses the match and releases the mouse
 - Layered procedural SFX, plus a lobby score and a unique score for each map
 - 1–7 bots, three skill levels, random loadouts, and one lobby mutator: Off, Instagib, Rail, or Low G
-- Deathmatch and capture the flag. Capture is blue versus red, with flags on Foundry, Aether, Warehouse, and Carrier
-- Map Forge: a visual map builder in the lobby. Custom maps use a stock sky and score, and bots walk the floors on their own. A match will not start with no spawn, or while a spawn, a flag, or an item is cut off from the rest. A map with one flag keeps that flag
+- Deathmatch and capture the flag. Capture is blue versus red, with flags on Foundry, Aether, Warehouse, and Carrier. Bots fill the smaller side, and a tie goes to red
+- Map Forge: a visual map builder in the lobby. It opens with north up, the fine grid is one square, and the panel names the piece you select. A route line that names a spawn shows that spawn. Pieces sit on the grid, a release lands on the square under the pointer, the key names each item, and a door cuts a wall. Cutaway drops the roof, and the walls stay put when the view turns. A light hangs on the square you click, under the ceiling when there is one, with a ring on that square. The floor of the level you are editing stays. A corner door stays with the wall you cut. Custom maps use a stock sky and score, and bots walk the floors on their own. A match will not start with no spawn, or while a spawn, a flag, or an item is cut off from the rest. A map with one flag keeps that flag
+- Mute music in the lobby or the pause menu. Shots and the announcer stay
 - Kill feed, sprees, scoreboard, frag, capture, and time limits
 - In-game menu: resume, return to the lobby, or quit the app
 

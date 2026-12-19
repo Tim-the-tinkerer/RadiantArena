@@ -15,9 +15,12 @@ window.RA = window.RA || {};
   let paused = false;
   let keys = {};
   let mouseDown = false, mouse2 = false;
-  let settings = { map: "foundry", bots: 5, skill: "skilled", frags: 20, caps: 5, mode: "dm", random: true, sens: 1, mut: "off" };
+  let settings = { map: "foundry", bots: 5, skill: "skilled", frags: 20, caps: 5, mode: "dm", random: true, sens: 1, mut: "off", musicMute: false };
   const LOW_G = 0.45;
   const TEAM_COLOR = [0x3a7cff, 0xe23b3b];
+  const SPAWN_GAP = 2;
+  const DROP_LIFE = 25;
+  const MEGA_BLEED = 4;
   let matchTime = 600, matchLimit = 20, matchOver = false, firstBlood = false;
   let teamCaps = [0, 0];
   let fieldCd = 0;
@@ -46,8 +49,12 @@ window.RA = window.RA || {};
   const shotDir = new THREE.Vector3();
   const splashFrom = new THREE.Vector3();
   const down = new THREE.Vector3(0, -1, 0);
+  const dropAt = new THREE.Vector3();
   const noseBack = new THREE.Vector3(0, 0, -1);
+  const cylUp = new THREE.Vector3(0, 1, 0);
+  const fxDir = new THREE.Vector3();
   const aimDir = new THREE.Vector3();
+  const bounceN = new THREE.Vector3();
   const boxMin = new THREE.Vector3();
   const boxMax = new THREE.Vector3();
 
@@ -64,20 +71,7 @@ window.RA = window.RA || {};
     });
   }
 
-  function releaseFxEntry(entry) {
-    if (!entry) return;
-    if (entry.mesh) {
-      entry.mesh.traverse(function (node) {
-        if (node.geometry) node.geometry.dispose();
-        const mat = node.material;
-        if (Array.isArray(mat)) {
-          for (let i = 0; i < mat.length; i++) if (mat[i]) mat[i].dispose();
-        } else if (mat) mat.dispose();
-      });
-      scene.remove(entry.mesh);
-    }
-    if (entry.light) scene.remove(entry.light);
-  }
+
 
   function dropProjectile(p) {
     if (p && p.mesh) {
@@ -117,8 +111,7 @@ window.RA = window.RA || {};
     }
     projectiles.forEach((p) => dropProjectile(p));
     projectiles = [];
-    fx.forEach((f) => releaseFxEntry(f));
-    fx = [];
+    clearFx();
     actors.forEach((a) => {
       if (a.marine) {
         releaseGeos(a.marine.root);
@@ -163,7 +156,9 @@ window.RA = window.RA || {};
       }
       if (near.length) pool = near;
     }
-    let best = pool[0], bestD = -1;
+    // Farthest clear spawn. Equal distances share the choice. A spawn within
+    // 2 m of a living fighter is skipped until every spawn is that close.
+    const ranked = [];
     for (let i = 0; i < pool.length; i++) {
       const s = pool[i];
       let md = 1e9;
@@ -172,9 +167,26 @@ window.RA = window.RA || {};
         if (a.dead || a === avoid) continue;
         md = Math.min(md, a.pos.distanceTo(s.pos));
       }
-      if (md > bestD) { bestD = md; best = s; }
+      ranked.push({ s: s, md: md });
     }
-    return best;
+    if (!ranked.length) return pool[0];
+    let open = [];
+    for (let i = 0; i < ranked.length; i++) {
+      if (ranked[i].md > SPAWN_GAP) open.push(ranked[i]);
+    }
+    if (!open.length) open = ranked;
+    let top = -1;
+    for (let i = 0; i < open.length; i++) if (open[i].md > top) top = open[i].md;
+    const ties = [];
+    for (let i = 0; i < open.length; i++) {
+      if (open[i].md >= top - 0.001) ties.push(open[i].s);
+    }
+    return ties[(Math.random() * ties.length) | 0];
+  }
+
+  // Red is team 1. Equal counts go to red, so the player's blue side is not the one that grows.
+  function captureTeam(redN, blueN) {
+    return redN <= blueN ? 1 : 0;
   }
 
   function giveRandomGuns(actor) {
@@ -197,18 +209,22 @@ window.RA = window.RA || {};
 
   function applySpawnLoadout(actor) {
     actor.gravMul = settings.mut === "lowg" ? LOW_G : 1;
+    actor.enfSide = 0;
     if (settings.mut === "instagib") {
       actor.loadout = { rail: Infinity };
       actor.weapon = "rail";
+      actor.enforcers = 0;
       return;
     }
     if (settings.mut === "rail") {
       actor.loadout = { rail: RA.weaponById.rail.startAmmo };
       actor.weapon = "rail";
+      actor.enforcers = 0;
       return;
     }
     actor.loadout = { gauntlet: Infinity, enforcer: 50 };
     actor.weapon = "enforcer";
+    actor.enforcers = 1;
     if (settings.random) giveRandomGuns(actor);
   }
 
@@ -365,6 +381,49 @@ window.RA = window.RA || {};
     if (teamCaps[actor.team] >= matchLimit) matchOver = true;
   }
 
+  // The gun in hand, with the rounds left in it. The gauntlet stays.
+  // A gun over the pit, the core, lava, or an open bay is not left behind.
+  function dropHeldWeapon(actor) {
+    if (!actor || !world || !world.livePickups) return;
+    const id = actor.weapon;
+    if (!id || id === "gauntlet") return;
+    const ammo = actor.loadout ? actor.loadout[id] : 0;
+    if (!(ammo > 0) || ammo === Infinity) return;
+    const def = RA.pickupDef[id];
+    if (!def || def.kind !== "weapon") return;
+    dropAt.copy(actor.pos);
+    dropAt.y += 0.2;
+    const hit = RA.raycastWorld(dropAt, down, 48, world.solids || []);
+    if (!hit) return;
+    dropAt.set(actor.pos.x, dropAt.y - hit.dist, actor.pos.z);
+    if (world.killY != null && dropAt.y < world.killY + 1) return;
+    if (flagInLava(dropAt) || flagInCore(dropAt) || flagVented(dropAt)) return;
+    dropAt.y += 0.45;
+    const vis = RA.createPickupVisual(id);
+    vis.position.copy(dropAt);
+    world.group.add(vis);
+    world.livePickups.push({
+      type: id,
+      pos: dropAt.clone(),
+      mesh: vis,
+      alive: true,
+      timer: 0,
+      warned: false,
+      dropped: true,
+      ammo: ammo,
+      age: 0,
+    });
+  }
+
+  function removeDropped(list, i) {
+    const p = list[i];
+    if (p && p.mesh) {
+      releaseGeos(p.mesh);
+      if (p.mesh.parent) p.mesh.parent.remove(p.mesh);
+    }
+    list.splice(i, 1);
+  }
+
   function dropFlag(actor) {
     const flag = actor.flag;
     if (!flag) return;
@@ -425,10 +484,6 @@ window.RA = window.RA || {};
     zooming = false;
     shake = 0;
     if (charging) { audio.chargeStop(); charging = false; }
-    if (camera) {
-      camera.fov = 80;
-      camera.updateProjectionMatrix();
-    }
     clearWorld();
     world = RA.buildMap(settings.map, mats);
     if (RA.customMaps && RA.customMaps[settings.map]) {
@@ -460,8 +515,15 @@ window.RA = window.RA || {};
     placeActor(player);
     rebuildViewmodel();
 
+    let redN = 0;
+    let blueN = settings.mode === "ctf" ? 1 : 0;
     for (let i = 0; i < settings.bots; i++) {
-      const team = i % 2 === 0 ? 1 : 0;
+      let team = 0;
+      if (settings.mode === "ctf") {
+        team = captureTeam(redN, blueN);
+        if (team === 1) redN++;
+        else blueN++;
+      }
       const bot = RA.makeActor({
         name: RA.BOT_NAMES[i % RA.BOT_NAMES.length],
         color: settings.mode === "ctf" ? TEAM_COLOR[team] : RA.BOT_COLORS[i % RA.BOT_COLORS.length],
@@ -496,6 +558,11 @@ window.RA = window.RA || {};
     matchLimit = settings.mode === "ctf" ? settings.caps : settings.frags;
     teamCaps = [0, 0];
     killMsgs = [];
+    // Play rests at 92. The lobby camera is 80, and starting there eases out over the opening frames.
+    if (camera) {
+      camera.fov = 92;
+      camera.updateProjectionMatrix();
+    }
     state = "play";
     paused = false;
     $("menu").classList.add("hidden");
@@ -515,18 +582,44 @@ window.RA = window.RA || {};
     if (!nativeCapture && canvas.requestPointerLock) canvas.requestPointerLock();
   }
 
+  function dualEnforcers(a) {
+    return !!(a && a.weapon === "enforcer" && a.enforcers >= 2 && a.loadout && a.loadout.enforcer > 0);
+  }
+
+  function mountViewGun(x, yaw, roll) {
+    const mesh = RA.buildWeaponMesh(player.weapon, "view");
+    mesh.position.set(x, -0.24, -0.48);
+    mesh.rotation.set(0.04, yaw, roll);
+    mesh.userData.restZ = -0.48;
+    mesh.userData.kick = 0;
+    viewGroup.add(mesh);
+    return mesh;
+  }
+
   function rebuildViewmodel() {
     if (viewGroup) {
       releaseGeos(viewGroup);
       if (viewGroup.parent) viewGroup.parent.remove(viewGroup);
     }
     viewGroup = new THREE.Group();
-    const mesh = RA.buildWeaponMesh(player.weapon, "view");
-    mesh.position.set(0.3, -0.24, -0.48);
-    mesh.rotation.set(0.04, 0.12, 0.02);
-    viewGroup.add(mesh);
-    viewGroup.userData.mesh = mesh;
+    const dual = dualEnforcers(player);
+    const right = mountViewGun(dual ? 0.34 : 0.3, 0.12, 0.02);
+    viewGroup.userData.mesh = right;
+    viewGroup.userData.guns = [right];
+    if (dual) viewGroup.userData.guns.push(mountViewGun(-0.34, -0.12, -0.02));
+    if (player) player.enfSide = 0;
     camera.add(viewGroup);
+  }
+
+  // The shot stays on the crosshair. The flash and the kick use the pistol that fired.
+  function viewFireMesh() {
+    const guns = viewGroup && viewGroup.userData.guns;
+    if (!guns || !guns.length) return viewGroup && viewGroup.userData.mesh;
+    if (guns.length < 2) return guns[0];
+    const i = player.enfSide ? 1 : 0;
+    player.enfSide = i ? 0 : 1;
+    guns[i].userData.kick = 0.07;
+    return guns[i];
   }
 
   function announce(text, spree) {
@@ -624,23 +717,131 @@ window.RA = window.RA || {};
     return out.multiplyScalar(1 / l);
   }
 
-  function addFx(mesh, life, extra) {
-    extra = extra || {};
-    extra.mesh = mesh;
-    extra.life = life;
-    extra.max = life;
-    if (mesh.material && !extra.mat) extra.mat = mesh.material;
-    scene.add(mesh);
-    fx.push(extra);
-    while (fx.length > 40) releaseFxEntry(fx.shift());
-    return extra;
+  // Sparks, streaks, and flashes share shapes and a fixed set of slots.
+  // Blast cores and rings keep their own slots, so a fight cannot drop them.
+  const FX_POOL = 40;
+  const FX_BLAST = 12;
+  const FX_GEO = {};
+  const fxFree = [];
+  const blastFree = [];
+  let fxMade = 0;
+  let blastMade = 0;
+
+  function fxGeo(name) {
+    if (FX_GEO[name]) return FX_GEO[name];
+    let g;
+    if (name === "spark") g = new THREE.BoxGeometry(0.04, 0.04, 0.12);
+    else if (name === "bit") g = new THREE.BoxGeometry(0.06, 0.06, 0.14);
+    else if (name === "streak") g = new THREE.CylinderGeometry(0.35, 1, 1, 5);
+    else if (name === "flash") g = new THREE.SphereGeometry(0.07, 6, 5);
+    else if (name === "flare") g = new THREE.SphereGeometry(0.12, 6, 5);
+    else if (name === "mote") g = new THREE.SphereGeometry(0.055, 5, 4);
+    else if (name === "nova") g = new THREE.SphereGeometry(0.1, 5, 4);
+    else if (name === "blast") g = new THREE.SphereGeometry(0.22, 8, 6);
+    else if (name === "ring") g = new THREE.TorusGeometry(0.2, 0.03, 5, 10);
+    else g = new THREE.TorusGeometry(0.35, 0.05, 6, 12);
+    FX_GEO[name] = g;
+    return g;
   }
 
-  function glowMat(color, opacity) {
-    return new THREE.MeshBasicMaterial({
-      color, transparent: true, opacity: opacity == null ? 0.9 : opacity,
+  function makeFxSlot(blast) {
+    const mat = new THREE.MeshBasicMaterial({
+      color: 0xffffff, transparent: true, opacity: 1,
       blending: THREE.AdditiveBlending, depthWrite: false, fog: false,
     });
+    const mesh = new THREE.Mesh(fxGeo("spark"), mat);
+    mesh.visible = false;
+    scene.add(mesh);
+    return {
+      mesh: mesh, mat: mat, vel: new THREE.Vector3(),
+      life: 0, max: 1, grow: null, useVel: false, blast: !!blast, live: false,
+    };
+  }
+
+  function beginFx(blast) {
+    const free = blast ? blastFree : fxFree;
+    let slot = free.length ? free.pop() : null;
+    if (!slot) {
+      const made = blast ? blastMade : fxMade;
+      const cap = blast ? FX_BLAST : FX_POOL;
+      if (made < cap) {
+        slot = makeFxSlot(blast);
+        if (blast) blastMade++;
+        else fxMade++;
+      } else {
+        for (let i = 0; i < fx.length; i++) {
+          const f = fx[i];
+          if (!!f.blast !== !!blast) continue;
+          if (!slot || f.life < slot.life) slot = f;
+        }
+      }
+    }
+    if (!slot) return null;
+    slot.blast = !!blast;
+    slot.mesh.position.set(0, 0, 0);
+    slot.mesh.rotation.set(0, 0, 0);
+    slot.mesh.scale.set(1, 1, 1);
+    slot.mesh.visible = true;
+    slot.useVel = false;
+    slot.grow = null;
+    slot.vel.set(0, 0, 0);
+    if (!slot.live) {
+      slot.live = true;
+      fx.push(slot);
+    }
+    return slot;
+  }
+
+  function armFx(slot, geoName, color, opacity, life, grow) {
+    slot.mesh.geometry = fxGeo(geoName);
+    slot.mat.color.setHex(color);
+    slot.mat.opacity = opacity == null ? 1 : opacity;
+    slot.life = life;
+    slot.max = life;
+    slot.grow = grow == null ? null : grow;
+    return slot;
+  }
+
+  function retireFx(slot) {
+    if (!slot) return;
+    slot.mesh.visible = false;
+    slot.useVel = false;
+    slot.grow = null;
+    if (!slot.live) return;
+    slot.live = false;
+    slot.life = 0;
+    (slot.blast ? blastFree : fxFree).push(slot);
+  }
+
+  function clearFx() {
+    for (let i = fx.length - 1; i >= 0; i--) retireFx(fx[i]);
+    fx = [];
+  }
+
+  function burstFx(pos, radius, color) {
+    const r = Math.min(radius, 8);
+    const core = beginFx(true);
+    if (core) {
+      armFx(core, "blast", color, 0.9, 0.28, Math.min(3.5, r * 0.35));
+      core.mesh.position.copy(pos);
+    }
+    const ring = beginFx(true);
+    if (ring) {
+      armFx(ring, "ring", 0xffffff, 0.75, 0.24, Math.min(4, r * 0.4));
+      ring.mesh.position.copy(pos);
+      ring.mesh.rotation.x = Math.PI / 2;
+    }
+    const bits = r > 5 ? 6 : 4;
+    for (let i = 0; i < bits; i++) {
+      const bit = beginFx(false);
+      if (!bit) break;
+      armFx(bit, "bit", color, 0.85, 0.22 + Math.random() * 0.1, null);
+      bit.mesh.position.copy(pos);
+      bit.useVel = true;
+      bit.vel.set(Math.random() - 0.5, Math.random() * 0.7 + 0.1, Math.random() - 0.5);
+      if (bit.vel.lengthSq() < 0.01) bit.vel.set(0, 1, 0);
+      bit.vel.normalize().multiplyScalar(5 + Math.random() * 6);
+    }
   }
 
   function explode(pos, radius, color, damage, owner, knock, cause) {
@@ -650,36 +851,23 @@ window.RA = window.RA || {};
     if (player && player.pos.distanceTo(pos) < radius + 8) {
       shake = Math.max(shake, Math.min(0.22, radius * 0.03));
     }
-    const r = Math.min(radius, 8);
-    const core = new THREE.Mesh(new THREE.SphereGeometry(0.22, 8, 6), glowMat(color, 0.9));
-    core.position.copy(pos);
-    addFx(core, 0.28, { grow: Math.min(3.5, r * 0.35) });
-    const ring = new THREE.Mesh(new THREE.TorusGeometry(0.2, 0.03, 5, 10), glowMat(0xffffff, 0.75));
-    ring.position.copy(pos);
-    ring.rotation.x = Math.PI / 2;
-    addFx(ring, 0.24, { grow: Math.min(4, r * 0.4) });
-    const bits = r > 5 ? 6 : 4;
-    for (let i = 0; i < bits; i++) {
-      const bit = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.06, 0.14), glowMat(color, 0.85));
-      bit.position.copy(pos);
-      const dir = new THREE.Vector3(Math.random() - 0.5, Math.random() * 0.7 + 0.1, Math.random() - 0.5);
-      if (dir.lengthSq() < 0.01) dir.set(0, 1, 0);
-      dir.normalize();
-      addFx(bit, 0.22 + Math.random() * 0.1, { vel: dir.multiplyScalar(5 + Math.random() * 6) });
-    }
+    burstFx(pos, radius, color);
   }
 
   function tracer(from, to, color, width, life) {
     tmp.copy(to).sub(from);
     const len = tmp.length();
     if (len < 0.2 || !isFinite(len)) return;
+    const slot = beginFx(false);
+    if (!slot) return;
     const w = width || 0.02;
-    const mesh = new THREE.Mesh(new THREE.CylinderGeometry(w * 0.35, w, len, 5), glowMat(color, 0.9));
-    const dir = tmp.clone().multiplyScalar(1 / len);
-    mesh.position.copy(from).addScaledVector(dir, len * 0.5);
-    const up = Math.abs(dir.y) > 0.98 ? new THREE.Vector3(1, 0, 0) : new THREE.Vector3(0, 1, 0);
-    mesh.quaternion.setFromUnitVectors(up, dir);
-    addFx(mesh, life || 0.07);
+    armFx(slot, "streak", color, 0.9, life || 0.07, null);
+    // The shared cylinder is 1 tall on local Y. Scale that axis to the shot
+    // length, then aim local Y along the shot. Aiming local X left a vertical streak flat.
+    fxDir.copy(tmp).multiplyScalar(1 / len);
+    slot.mesh.scale.set(w, len, w);
+    slot.mesh.position.copy(from).addScaledVector(fxDir, len * 0.5);
+    slot.mesh.quaternion.setFromUnitVectors(cylUp, fxDir);
   }
 
   function beam(from, to, color, width, life) {
@@ -688,12 +876,32 @@ window.RA = window.RA || {};
   }
 
   function muzzleFlash(pos, color, scale) {
-    const core = new THREE.Mesh(new THREE.SphereGeometry(0.07, 6, 5), glowMat(0xffffff, 1));
-    core.position.copy(pos);
-    addFx(core, 0.05, { grow: 0.8 });
-    const flare = new THREE.Mesh(new THREE.SphereGeometry(0.12, 6, 5), glowMat(color, 0.85));
-    flare.position.copy(pos);
-    addFx(flare, 0.07, { grow: 1.1 * (scale || 1) });
+    const core = beginFx(false);
+    if (core) {
+      armFx(core, "flash", 0xffffff, 1, 0.05, 0.8);
+      core.mesh.position.copy(pos);
+    }
+    const flare = beginFx(false);
+    if (flare) {
+      armFx(flare, "flare", color, 0.85, 0.07, 1.1 * (scale || 1));
+      flare.mesh.position.copy(pos);
+    }
+  }
+
+  function waveFx(origin, dir, color) {
+    const slot = beginFx(false);
+    if (!slot) return;
+    armFx(slot, "wave", color, 0.9, 0.12, 1.8);
+    slot.mesh.position.copy(origin).addScaledVector(dir, 1.1);
+    tmp2.copy(origin).add(dir);
+    slot.mesh.lookAt(tmp2);
+  }
+
+  function moteFx(pos, color, nova) {
+    const slot = beginFx(false);
+    if (!slot) return;
+    armFx(slot, nova ? "nova" : "mote", color, 0.75, 0.14, 0.6);
+    slot.mesh.position.copy(pos);
   }
 
   function rayActors(origin, dir, maxDist, skip) {
@@ -744,9 +952,33 @@ window.RA = window.RA || {};
       combo: extra.combo || false,
       cause: extra.cause || kind,
       trailT: 0,
+      arc: !!extra.arc,
     };
     projectiles.push(p);
     return p;
+  }
+
+  // A clean shot lands with probability skill.acc. Otherwise the aim is off by about skill.spread radians.
+  function applyBotAim(dir) {
+    const skill = RA.SKILL[settings.skill] || RA.SKILL.skilled;
+    if (!(skill.spread > 0) || Math.random() < skill.acc) return;
+    const yaw = (Math.random() * 2 - 1) * skill.spread;
+    const pitch = (Math.random() * 2 - 1) * skill.spread;
+    const cy = Math.cos(yaw), sy = Math.sin(yaw);
+    const x = dir.x * cy + dir.z * sy;
+    const z = -dir.x * sy + dir.z * cy;
+    dir.x = x;
+    dir.z = z;
+    const cp = Math.cos(pitch), sp = Math.sin(pitch);
+    const h = Math.hypot(dir.x, dir.z);
+    const y = dir.y * cp + h * sp;
+    const nh = h * cp - dir.y * sp;
+    if (h > 1e-8) {
+      dir.x *= nh / h;
+      dir.z *= nh / h;
+    }
+    dir.y = y;
+    if (dir.lengthSq() > 1e-8) dir.normalize();
   }
 
   function tryFire(actor, alt) {
@@ -765,10 +997,9 @@ window.RA = window.RA || {};
       return;
     }
     if (w.id === "stinger") {
-      if (!actor.isPlayer) actor.spin = Math.min(w.spin, (actor.spin || 0) + 0.45);
       if ((actor.spin || 0) < w.spin * 0.7) return;
     }
-    if (w.charge && !alt && actor.isPlayer && settings.mut !== "instagib") {
+    if (w.charge && !alt && settings.mut !== "instagib") {
       if ((actor.charge || 0) < w.charge) return;
       actor.charge = 0;
     }
@@ -782,8 +1013,9 @@ window.RA = window.RA || {};
       audio.chargeStop();
       charging = false;
       if (viewGroup && viewGroup.userData.mesh) {
-        const mz = viewGroup.userData.mesh.userData.muzzle.clone();
-        viewGroup.userData.mesh.localToWorld(mz);
+        const mesh = w.id === "enforcer" ? viewFireMesh() : viewGroup.userData.mesh;
+        const mz = mesh.userData.muzzle.clone();
+        mesh.localToWorld(mz);
         muzzleFlash(mz, w.color, w.id === "nova" || w.id === "shard" ? 1.6 : 1);
       }
     } else {
@@ -793,13 +1025,11 @@ window.RA = window.RA || {};
 
     RA.eyePos(actor, eye);
     RA.lookDir(actor.yaw, actor.pitch, look);
+    if (!actor.isPlayer) applyBotAim(look);
     eye.addScaledVector(look, 0.4);
 
     if (w.melee) {
-      const wave = new THREE.Mesh(new THREE.TorusGeometry(0.35, 0.05, 6, 12), glowMat(w.color, 0.9));
-      wave.position.copy(eye).addScaledVector(look, 1.1);
-      wave.lookAt(eye.clone().add(look));
-      addFx(wave, 0.12, { grow: 1.8 });
+      waveFx(eye, look, w.color);
       const hit = rayActors(eye, look, w.range, actor);
       if (hit && hurt(hit.actor, alt ? w.altDamage : w.damage, actor, w.id)) {
         hit.actor.vel.addScaledVector(look, w.knock);
@@ -812,7 +1042,9 @@ window.RA = window.RA || {};
       return;
     }
     if (w.id === "rocket") {
-      spawnProj("rocket", eye, look, actor, { color: 0xff6622, speed: alt ? w.altSpeed : w.speed, damage: w.damage, radius: w.radius, size: 0.14, cause: "rocket" });
+      spawnProj("rocket", eye, look, actor, {
+        color: 0xff6622, speed: alt ? w.altSpeed : w.speed, damage: w.damage, radius: w.radius, size: 0.14, cause: "rocket", arc: !!alt,
+      });
       return;
     }
     if (w.id === "sludge") {
@@ -891,12 +1123,15 @@ window.RA = window.RA || {};
   }
 
   function spark(pos, color) {
-    const n = 3;
-    for (let i = 0; i < n; i++) {
-      const m = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.04, 0.12), glowMat(color, 1));
-      m.position.copy(pos);
-      const dir = new THREE.Vector3(Math.random() - 0.5, Math.random() - 0.2, Math.random() - 0.5).normalize();
-      addFx(m, 0.1 + Math.random() * 0.08, { vel: dir.multiplyScalar(5 + Math.random() * 6) });
+    for (let i = 0; i < 3; i++) {
+      const slot = beginFx(false);
+      if (!slot) return;
+      armFx(slot, "spark", color, 1, 0.1 + Math.random() * 0.08, null);
+      slot.mesh.position.copy(pos);
+      slot.useVel = true;
+      slot.vel.set(Math.random() - 0.5, Math.random() - 0.2, Math.random() - 0.5);
+      if (slot.vel.lengthSq() < 1e-8) slot.vel.set(0, 1, 0);
+      slot.vel.normalize().multiplyScalar(5 + Math.random() * 6);
     }
   }
 
@@ -1224,6 +1459,7 @@ window.RA = window.RA || {};
 
   function kill(target, attacker, kind) {
     if (target.flag) dropFlag(target);
+    dropHeldWeapon(target);
     target.dead = true;
     target.health = 0;
     target.deaths++;
@@ -1280,18 +1516,31 @@ window.RA = window.RA || {};
     }
   }
 
-  function swapBotGun(bot) {
-    if (!bot.marine) return;
-    const hold = bot.marine.gunHold;
-    while (hold.children.length) {
+  function clearGunHold(hold) {
+    while (hold && hold.children.length) {
       const child = hold.children[0];
       releaseGeos(child);
       hold.remove(child);
     }
+  }
+
+  function swapBotGun(bot) {
+    if (!bot.marine) return;
+    clearGunHold(bot.marine.gunHold);
+    clearGunHold(bot.marine.gunHoldLeft);
     const wm = RA.buildWeaponMesh(bot.weapon, "world");
     wm.rotation.set(0.5, 0.15, 0);
     bot.marine.gunHold.add(wm);
     bot.worldGun = wm;
+    const dual = dualEnforcers(bot);
+    bot.marine.pose.dual = dual;
+    bot.worldGunLeft = null;
+    if (dual && bot.marine.gunHoldLeft) {
+      const left = RA.buildWeaponMesh("enforcer", "world");
+      left.rotation.set(0.5, -0.15, 0);
+      bot.marine.gunHoldLeft.add(left);
+      bot.worldGunLeft = left;
+    }
   }
 
   function endMatch() {
@@ -1339,13 +1588,59 @@ window.RA = window.RA || {};
     }
   }
 
+  function projFalls(p) {
+    if (p.kind === "nova" || p.kind === "shockOrb") return false;
+    if (p.kind === "rocket") return !!p.arc;
+    return true;
+  }
+
+  // The outward face the grenade is moving into. raycastWorld has no normal.
+  function outwardNormal(hit, solid, vel, out) {
+    const cand = [
+      { gap: Math.abs(hit.x - solid.min.x), x: -1, y: 0, z: 0 },
+      { gap: Math.abs(hit.x - solid.max.x), x: 1, y: 0, z: 0 },
+      { gap: Math.abs(hit.y - solid.min.y), x: 0, y: -1, z: 0 },
+      { gap: Math.abs(hit.y - solid.max.y), x: 0, y: 1, z: 0 },
+      { gap: Math.abs(hit.z - solid.min.z), x: 0, y: 0, z: -1 },
+      { gap: Math.abs(hit.z - solid.max.z), x: 0, y: 0, z: 1 },
+    ];
+    let best = null;
+    let bestInto = null;
+    for (let i = 0; i < cand.length; i++) {
+      const c = cand[i];
+      const approach = vel.x * c.x + vel.y * c.y + vel.z * c.z;
+      if (approach < -1e-4 && (!bestInto || c.gap < bestInto.gap)) bestInto = c;
+      if (!best || c.gap < best.gap) best = c;
+    }
+    const n = bestInto || best;
+    return out.set(n.x, n.y, n.z);
+  }
+
+  function bounceGrenade(p, hit, solid) {
+    const n = outwardNormal(hit, solid, p.vel, bounceN);
+    const vn = p.vel.x * n.x + p.vel.y * n.y + p.vel.z * n.z;
+    if (vn < 0) {
+      p.vel.x -= 2 * vn * n.x;
+      p.vel.y -= 2 * vn * n.y;
+      p.vel.z -= 2 * vn * n.z;
+    }
+    p.vel.multiplyScalar(n.y > 0.5 ? 0.42 : 0.62);
+    if (n.y > 0.5 && p.vel.y < 1.6) p.vel.y = 0;
+    p.pos.copy(hit).addScaledVector(n, 0.05);
+    p.mesh.position.copy(p.pos);
+    if (p.vel.lengthSq() > 0.2) {
+      tmp2.copy(p.pos).add(p.vel);
+      p.mesh.lookAt(tmp2);
+    }
+  }
+
   function updateProjectiles(dt) {
     for (let i = projectiles.length - 1; i >= 0; i--) {
       const p = projectiles[i];
       p.life -= dt;
       if (!p.rest) {
         const fallG = settings.mut === "lowg" ? 12 * LOW_G : 12;
-        p.vel.y -= (p.kind === "rocket" || p.kind === "nova" || p.kind === "shockOrb" ? 0 : fallG) * dt;
+        if (projFalls(p)) p.vel.y -= fallG * dt;
         nextPos.copy(p.pos).addScaledVector(p.vel, dt);
         shotDir.copy(nextPos).sub(p.pos);
         const dist = shotDir.length();
@@ -1370,6 +1665,8 @@ window.RA = window.RA || {};
             p.pos.copy(hitPos);
             p.vel.set(0, 0, 0);
             p.mesh.position.copy(p.pos);
+          } else if (p.kind === "grenade") {
+            bounceGrenade(p, hitPos, hitW.solid);
           } else {
             if (hitW.solid.fieldSwitch && p.owner) tryField(true);
             explode(hitPos, p.radius, p.color, p.damage, p.owner, 11, p.cause);
@@ -1400,12 +1697,7 @@ window.RA = window.RA || {};
         p.trailT = (p.trailT || 0) - dt;
         if (p.trailT <= 0) {
           p.trailT = p.kind === "shockOrb" ? 0.07 : 0.04;
-          const tr = new THREE.Mesh(
-            new THREE.SphereGeometry(p.kind === "nova" ? 0.1 : 0.055, 5, 4),
-            glowMat(p.color, 0.75)
-          );
-          tr.position.copy(p.pos);
-          addFx(tr, 0.14, { grow: 0.6 });
+          moteFx(p.pos, p.color, p.kind === "nova");
         }
       }
       if (p.kind === "shockOrb" && p.mesh) {
@@ -1447,6 +1739,23 @@ window.RA = window.RA || {};
     audio.itemSoon(type);
   }
 
+  // A second Enforcer arms the other hand. The round count stays one pool.
+  function takeWeaponPickup(a, weaponId, grant) {
+    const w = RA.weaponById[weaponId];
+    if (!w) return false;
+    const cur = a.loadout[weaponId] || 0;
+    const second = weaponId === "enforcer" && cur > 0 && (a.enforcers || 0) < 2;
+    const room = cur < w.maxAmmo && grant > 0;
+    if (!room && !second) return false;
+    if (room) a.loadout[weaponId] = Math.min(w.maxAmmo, cur + grant);
+    if (weaponId === "enforcer") {
+      if ((a.enforcers || 0) < 1) a.enforcers = 1;
+      if (second) a.enforcers = 2;
+    }
+    a.weapon = weaponId;
+    return true;
+  }
+
   function updatePickups(dt) {
     const list = world.livePickups || [];
     for (let i = 0; i < list.length; i++) {
@@ -1469,6 +1778,14 @@ window.RA = window.RA || {};
         }
         continue;
       }
+      if (p.dropped) {
+        p.age = (p.age || 0) + dt;
+        if (p.age >= DROP_LIFE) {
+          removeDropped(list, i);
+          i--;
+          continue;
+        }
+      }
       p.mesh.rotation.y += dt * 1.6;
       p.mesh.position.y = p.pos.y + Math.sin(clock.elapsedTime * 3 + i) * 0.12;
       for (let k = 0; k < actors.length; k++) {
@@ -1479,10 +1796,8 @@ window.RA = window.RA || {};
         let took = false;
         if (def.kind === "weapon" && !(gunMutator() && def.weapon !== "rail")) {
           const w = RA.weaponById[def.weapon];
-          const cur = a.loadout[def.weapon] || 0;
-          if (cur < w.maxAmmo) {
-            a.loadout[def.weapon] = Math.min(w.maxAmmo, cur + w.startAmmo);
-            a.weapon = def.weapon;
+          const grant = p.dropped ? p.ammo : w.startAmmo;
+          if (takeWeaponPickup(a, def.weapon, grant)) {
             took = true;
             if (a.isPlayer) rebuildViewmodel();
             else swapBotGun(a);
@@ -1496,20 +1811,26 @@ window.RA = window.RA || {};
         } else if (def.kind === "ammo") {
           const w = RA.weaponById[a.weapon];
           const curAmmo = a.loadout[a.weapon] || 0;
-          if (w && w.maxAmmo !== Infinity && curAmmo < w.maxAmmo) {
-            a.loadout[a.weapon] = Math.min(w.maxAmmo, curAmmo + def.amount);
+          const grant = w && w.boxAmmo;
+          if (w && grant > 0 && w.maxAmmo !== Infinity && curAmmo < w.maxAmmo) {
+            a.loadout[a.weapon] = Math.min(w.maxAmmo, curAmmo + grant);
             took = true;
           }
         }
         if (took) {
-          p.alive = false;
-          p.warned = false;
-          p.timer = def.respawn;
-          p.mesh.visible = false;
-          paintItemWarn(p);
           if (a.isPlayer) {
             audio.pickup();
             $("pickup-flash").style.opacity = "1";
+          }
+          if (p.dropped) {
+            removeDropped(list, i);
+            i--;
+          } else {
+            p.alive = false;
+            p.warned = false;
+            p.timer = def.respawn;
+            p.mesh.visible = false;
+            paintItemWarn(p);
           }
           break;
         }
@@ -1522,15 +1843,14 @@ window.RA = window.RA || {};
       const f = fx[i];
       f.life -= dt;
       const k = Math.max(0, f.life / f.max);
-      if (f.vel && f.mesh) {
+      if (f.useVel) {
         f.mesh.position.addScaledVector(f.vel, dt);
         f.vel.y -= 16 * dt;
       }
-      if (f.grow != null && f.mesh) f.mesh.scale.setScalar(1 + (1 - k) * f.grow);
-      if (f.mat) f.mat.opacity = k;
-      if (f.light) f.light.intensity = 5 * k;
+      if (f.grow != null) f.mesh.scale.setScalar(1 + (1 - k) * f.grow);
+      f.mat.opacity = k;
       if (f.life <= 0) {
-        releaseFxEntry(f);
+        retireFx(f);
         fx.splice(i, 1);
       }
     }
@@ -1690,8 +2010,9 @@ window.RA = window.RA || {};
         if (a.respawn <= 0) respawn(a);
         continue;
       }
+      if (a.health > 100) a.health = Math.max(100, a.health - MEGA_BLEED * dt);
       if (!a.isPlayer) {
-        RA.updateBot(a, dt, world, actors, settings.skill, tryFire);
+        RA.updateBot(a, dt, world, actors, settings.skill, tryFire, settings.mut);
         RA.moveActor(a, dt, world);
         if (a.inLava) hurt(a, 28 * dt, a, "lava");
         if (a.fell) kill(a, null, "void");
@@ -1702,7 +2023,7 @@ window.RA = window.RA || {};
           if (a.marine.animate) a.marine.animate(clock.elapsedTime, spd, a.onGround);
           a.marine.head.rotation.x = a.pitch * 0.4;
         }
-        if (a.worldGun && a.weapon !== a.worldGun.userData.weaponId) swapBotGun(a);
+        if (a.worldGun && a.marine && a.marine.pose && (a.weapon !== a.worldGun.userData.weaponId || dualEnforcers(a) !== a.marine.pose.dual)) swapBotGun(a);
       }
     }
   }
@@ -1751,6 +2072,15 @@ window.RA = window.RA || {};
       }
       const spin = viewGroup.userData.mesh && viewGroup.userData.mesh.getObjectByName("spin");
       if (spin) spin.rotation.z += dt * (8 + (player.spin || 0) * 20);
+      const guns = viewGroup.userData.guns;
+      if (guns) {
+        for (let gi = 0; gi < guns.length; gi++) {
+          const g = guns[gi];
+          const kick = g.userData.kick || 0;
+          if (g.userData.restZ != null) g.position.z = g.userData.restZ + kick;
+          if (kick) g.userData.kick = Math.max(0, kick - dt * 0.5);
+        }
+      }
     }
   }
 
@@ -1772,7 +2102,7 @@ window.RA = window.RA || {};
     $("health-num").style.transform = "scale(" + (1 + healthPunch * 0.55).toFixed(3) + ")";
     hudSet("armor-num", String(Math.max(0, Math.ceil(player.armor))));
     const w = RA.weaponById[player.weapon];
-    hudSet("weapon-name", w ? w.name : "");
+    hudSet("weapon-name", w ? (dualEnforcers(player) ? "ENFORCERS" : w.name) : "");
     const ammo = player.loadout[player.weapon];
     hudSet("ammo-num", ammo === Infinity ? "∞" : String(Math.max(0, ammo | 0)));
     const chargingRail = w && w.charge && mouseDown && settings.mut !== "instagib";
@@ -1839,7 +2169,7 @@ window.RA = window.RA || {};
 
   function switchWeapon(slot) {
     const w = RA.weaponBySlot[slot];
-    if (!w || !player || !player.loadout[w.id]) return;
+    if (!w || !player || player.dead || !player.loadout[w.id]) return;
     player.weapon = w.id;
     player.charge = 0;
     if (charging) { audio.chargeStop(); charging = false; }
@@ -2018,6 +2348,29 @@ window.RA = window.RA || {};
     $("random-loadout").addEventListener("change", () => {
       settings.random = $("random-loadout").checked;
     });
+    const musicKey = "ra.music";
+    const readMusicMute = () => {
+      try { return localStorage.getItem(musicKey) === "0"; } catch (err) { return false; }
+    };
+    const writeMusicMute = (muted) => {
+      try { localStorage.setItem(musicKey, muted ? "0" : "1"); } catch (err) {}
+    };
+    const applyMusicMute = (muted, restart) => {
+      settings.musicMute = !!muted;
+      writeMusicMute(settings.musicMute);
+      const lobby = $("music-mute");
+      const pauseBox = $("music-mute-pause");
+      if (lobby) lobby.checked = settings.musicMute;
+      if (pauseBox) pauseBox.checked = settings.musicMute;
+      if (!audio) return;
+      audio.setMusic(!settings.musicMute);
+      if (!restart || settings.musicMute) return;
+      if (state === "play" || state === "results") audio.musicMatch((world && world.score) || settings.map);
+      else audio.musicMenu();
+    };
+    applyMusicMute(readMusicMute(), false);
+    $("music-mute").addEventListener("change", () => applyMusicMute($("music-mute").checked, true));
+    $("music-mute-pause").addEventListener("change", () => applyMusicMute($("music-mute-pause").checked, true));
     $("btn-start").addEventListener("click", startMatch);
     $("btn-forge").addEventListener("click", function () {
       if (RA.forge) RA.forge.open();
@@ -2046,10 +2399,9 @@ window.RA = window.RA || {};
       if (state === "play") e.preventDefault();
     });
     window.addEventListener("keyup", (e) => {
-      if (nativeCapture) {
-        e.preventDefault();
-        return;
-      }
+      // keyup still counts while native capture is catching up. A press
+      // does not, or the same tap would dodge twice.
+      if (nativeCapture) e.preventDefault();
       onKey(codeToKey(e), false);
     });
     window.addEventListener("mousedown", (e) => {
@@ -2255,6 +2607,16 @@ window.RA = window.RA || {};
   RA.input = {
     setNative(v) { nativeCapture = !!v; },
     key(k, down) { onKey(k, !!down); },
+    // Clears keys the shell saw go up. Never presses: a press dodges.
+    releaseUp(names) {
+      if (state !== "play" || paused || !names) return;
+      for (let i = 0; i < names.length; i++) {
+        const k = names[i];
+        keys[k] = false;
+        if (k === " ") keys.space = false;
+        if (k === "control") keys.control = false;
+      }
+    },
     look(dx, dy) { applyLook(dx, dy); },
     button(b, down) { onButton(b, !!down); },
     wheel(dy) { onWheel(dy); },

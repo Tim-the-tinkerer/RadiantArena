@@ -140,7 +140,19 @@ window.RA = window.RA || {};
     return false;
   }
 
-  function chooseWeapon(bot, dist) {
+  const WEAPON_STICK = 1.6;
+  const WEAPON_BAND = {
+    gauntlet: [0, 2.4],
+    shard: [0, 7],
+    sludge: [2.4, 9],
+    stinger: [7, 14],
+    shock: [9, 18],
+    rocket: [14, 22],
+    rail: [16, 1e9],
+    nova: [8, 1e9],
+  };
+
+  function pickWeapon(bot, dist) {
     const L = bot.loadout;
     const has = (id) => L[id] && L[id] > 0;
     if (dist < 2.4 && has("gauntlet")) return "gauntlet";
@@ -158,6 +170,41 @@ window.RA = window.RA || {};
     if (has("rail")) return "rail";
     if (has("gauntlet")) return "gauntlet";
     return "enforcer";
+  }
+
+  function chooseWeapon(bot, dist) {
+    const next = pickWeapon(bot, dist);
+    const cur = bot.weapon;
+    const has = (id) => bot.loadout[id] && bot.loadout[id] > 0;
+    if (!cur || cur === next || !has(cur)) return next;
+    if (dist < 2.4 && has("gauntlet")) return "gauntlet";
+    const band = WEAPON_BAND[cur];
+    if (band && dist >= band[0] - WEAPON_STICK && dist <= band[1] + WEAPON_STICK) return cur;
+    return next;
+  }
+
+  function holdFire(bot, dt, skill, mut, tDist, yawErr, fireCb) {
+    bot.weapon = chooseWeapon(bot, tDist);
+    bot.react = (bot.react == null ? skill.react : bot.react) - dt;
+    const aimed = Math.abs(yawErr) < 0.45;
+    const alt = bot.weapon === "shock" ? tDist > 12 : bot.weapon === "shard" ? tDist > 8 : false;
+    const wpn = RA.weaponById[bot.weapon];
+    const railHold = !!(wpn && wpn.charge && !alt && mut !== "instagib");
+    if (wpn && wpn.spin && bot.react <= 0) {
+      bot.spin = Math.min(wpn.spin, (bot.spin || 0) + 3 * dt);
+    } else {
+      bot.spin = Math.max(0, (bot.spin || 0) - dt);
+    }
+    if (railHold && bot.react <= 0) {
+      bot.charge = Math.min(wpn.charge, (bot.charge || 0) + dt);
+    }
+    if (bot.react <= 0 && aimed) {
+      if (railHold) {
+        if (bot.charge >= wpn.charge) fireCb(bot, false);
+      } else fireCb(bot, alt);
+    } else if (!railHold) {
+      bot.charge = 0;
+    }
   }
 
   function centerPad(world) {
@@ -298,9 +345,10 @@ window.RA = window.RA || {};
         bot.wish.set(0, 0, 0);
         return false;
       }
-      // Stay in exit after the deck's onDeck window. Falling through to
-      // "wait" here drops the bot back onto the stair path along the loft wall.
-      if (bot.lift === "exit" || (onDeck && top > 10.65)) {
+      // Stay in exit on the loft, after the deck's onDeck window. Falling
+      // through to "wait" up there drops the bot back onto the stair path.
+      // Below the loft, a fall has to leave exit or the wish never clears.
+      if ((bot.lift === "exit" && bot.pos.y > 10) || (onDeck && top > 10.65)) {
         bot.lift = "exit";
         bot.wish.set(deckX - bot.pos.x, 0, exitZ - bot.pos.z);
         return true;
@@ -353,7 +401,9 @@ window.RA = window.RA || {};
       const inPad = bot.pos.x > pad.min.x && bot.pos.x < pad.max.x &&
         bot.pos.z > pad.min.z && bot.pos.z < pad.max.z && bot.pos.y < pad.max.y + 0.2;
       const onPed = bot.pos.y > 2.4 && bot.pos.y < 4.3 && Math.abs(bot.pos.x) < 2.5 && Math.abs(bot.pos.z) < 2.5;
-      if (bot.lift === "air" || (bot.pos.y > 4.35 && !bot.onGround && (inPad || bot.lift === "commit" || bot.lift === "air"))) {
+      // Air steering only while the jump is still above the pedestal.
+      // A miss that lands on the court has to reach the floor reset below.
+      if (bot.pos.y > 4.35 && !bot.onGround && (inPad || bot.lift === "commit" || bot.lift === "air")) {
         bot.lift = "air";
         bot.speedMul = Math.max(bot.speedMul || 1, 1);
         let wx = 0;
@@ -478,7 +528,7 @@ window.RA = window.RA || {};
     }
   }
 
-  RA.updateBot = function (bot, dt, world, actors, skillName, fireCb) {
+  RA.updateBot = function (bot, dt, world, actors, skillName, fireCb, mut) {
     if (bot.dead) return;
     // A hoist or pad ride does not carry into the next life. spawnProtect is
     // 1.6 on the respawn frame, and this runs after one step of that timer.
@@ -767,14 +817,11 @@ window.RA = window.RA || {};
         }
       }
 
-      bot.weapon = chooseWeapon(bot, tDist);
-      bot.react = (bot.react == null ? skill.react : bot.react) - dt;
-      if (bot.react <= 0 && Math.abs(dy) < 0.45) {
-        const alt = bot.weapon === "shock" ? tDist > 12 : bot.weapon === "shard" ? tDist > 8 : false;
-        fireCb(bot, alt);
-      }
+      holdFire(bot, dt, skill, mut, tDist, dy, fireCb);
     } else {
       bot.react = skill.react;
+      bot.charge = 0;
+      bot.spin = Math.max(0, (bot.spin || 0) - dt);
       if (bot.wish.lengthSq() > 0.01) {
         const wy = Math.atan2(-bot.wish.x, -bot.wish.z);
         let dy = wy - bot.yaw;

@@ -150,6 +150,20 @@ window.RA = window.RA || {};
 
   RA.FORGE_MATS = ["concrete", "steel", "darkSteel", "rust", "hazard", "grate", "stone", "tealMetal", "trim", "black"];
   RA.FORGE_ITEMS = ["health", "vial", "mega", "armor", "ammo", "shock", "shard", "rocket", "stinger", "sludge", "rail", "nova"];
+  RA.FORGE_ITEM_INFO = {
+    health: { label: "HEALTH", note: "25 health, up to 100" },
+    vial: { label: "VIAL", note: "15 health, up to 100" },
+    mega: { label: "MEGA", note: "100 health, up to 200, then back to 100" },
+    armor: { label: "ARMOR", note: "50 armor, up to 100" },
+    ammo: { label: "AMMO", note: "Rounds for the gun you hold: rail 4, rocket 5, shard 8, sludge 12, shock 15, enforcer 40, stinger 45" },
+    shock: { label: "SHOCK", note: "Shock Lance. A bolt, or an orb" },
+    shard: { label: "SHARD", note: "Shard Cannon. A spread, or a grenade that bounces" },
+    rocket: { label: "ROCKET", note: "Rocket Pod. A blast, or a slow grenade" },
+    stinger: { label: "STINGER", note: "Stinger. A stream of needles" },
+    sludge: { label: "SLUDGE", note: "Sludge Gun. A blob and a puddle" },
+    rail: { label: "RAIL", note: "Ion Rail. Hold to charge the shot" },
+    nova: { label: "NOVA", note: "Nova Core. One large blast" },
+  };
   RA.customMaps = {};
 
   function buildFoundry(mats) {
@@ -1885,6 +1899,427 @@ window.RA = window.RA || {};
     return [a, b];
   }
 
+  function forgeLoHi(a, b) {
+    return a <= b ? [a, b] : [b, a];
+  }
+
+  // A door cuts a wall only when the opening goes all the way through the
+  // thin axis. A floor is thick on both axes, so the same record leaves it.
+  RA.forgeDoorPierces = function (door, box) {
+    if (!door || !box) return false;
+    const x = forgeLoHi(box.x0, box.x1);
+    const y = forgeLoHi(box.y0, box.y1);
+    const z = forgeLoHi(box.z0, box.z1);
+    const dx = forgeLoHi(door.x0, door.x1);
+    const dz = forgeLoHi(door.z0, door.z1);
+    const sx = x[1] - x[0];
+    const sz = z[1] - z[0];
+    const throughX = dx[0] <= x[0] + 0.02 && dx[1] >= x[1] - 0.02;
+    const throughZ = dz[0] <= z[0] + 0.02 && dz[1] >= z[1] - 0.02;
+    if (!throughX && !throughZ) return false;
+    if (throughX && !throughZ && sx > 1.5) return false;
+    if (throughZ && !throughX && sz > 1.5) return false;
+    if (throughX && throughZ && Math.min(sx, sz) > 1.5) return false;
+    const ox = Math.min(dx[1], x[1]) - Math.max(dx[0], x[0]);
+    const oz = Math.min(dz[1], z[1]) - Math.max(dz[0], z[0]);
+    if (ox < 0.2 || oz < 0.2) return false;
+    // A sill within 0.05 of the wall base is the wall base. A 0.02 lip trips the step.
+    let open0 = door.y;
+    if (open0 <= y[0] + 0.05) open0 = y[0];
+    const open1 = Math.min(door.y + door.h, y[1]);
+    if (open1 - open0 < 1.7) return false;
+    return true;
+  };
+
+  // `hitX` and `hitZ` are already snapped. The opening is 2 wide, or the
+  // whole wall when that wall is shorter, and it stays inside the wall.
+  RA.forgeDoorOnWall = function (box, hitX, hitZ) {
+    if (!box) return null;
+    const x = forgeLoHi(box.x0, box.x1);
+    const y = forgeLoHi(box.y0, box.y1);
+    const z = forgeLoHi(box.z0, box.z1);
+    const sx = x[1] - x[0];
+    const sy = y[1] - y[0];
+    const sz = z[1] - z[0];
+    if (sy < 1.8) return null;
+    const thinX = sx <= 1.5 && sz >= 1.2 && sz + 0.001 >= sx;
+    const thinZ = sz <= 1.5 && sx >= 1.2 && sx + 0.001 >= sz;
+    if (!thinX && !thinZ) return null;
+    const h = Math.min(2.5, sy);
+    let door;
+    if (thinX && thinZ) {
+      door = { x0: x[0], x1: x[1], z0: z[0], z1: z[1], y: y[0], h: h };
+    } else if (thinZ) {
+      let span = Math.min(2, sx);
+      let a = hitX - span * 0.5;
+      if (span >= sx - 0.001) a = x[0];
+      else {
+        if (a < x[0]) a = x[0];
+        if (a + span > x[1]) a = x[1] - span;
+      }
+      door = { x0: a, x1: a + span, z0: z[0], z1: z[1], y: y[0], h: h };
+    } else {
+      let span = Math.min(2, sz);
+      let a = hitZ - span * 0.5;
+      if (span >= sz - 0.001) a = z[0];
+      else {
+        if (a < z[0]) a = z[0];
+        if (a + span > z[1]) a = z[1] - span;
+      }
+      door = { x0: x[0], x1: x[1], z0: a, z1: a + span, y: y[0], h: h };
+    }
+    return RA.forgeDoorPierces(door, box) ? door : null;
+  };
+
+  RA.forgeDoorsOverlap = function (a, b) {
+    if (!a || !b) return false;
+    const ax = forgeLoHi(a.x0, a.x1);
+    const az = forgeLoHi(a.z0, a.z1);
+    const bx = forgeLoHi(b.x0, b.x1);
+    const bz = forgeLoHi(b.z0, b.z1);
+    const ox = Math.min(ax[1], bx[1]) - Math.max(ax[0], bx[0]);
+    const oz = Math.min(az[1], bz[1]) - Math.max(az[0], bz[0]);
+    if (ox < 0.2 || oz < 0.2) return false;
+    const oy = Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y);
+    return oy >= 0.2;
+  };
+
+  // The corner cell belongs to both walls. The opening still cuts both,
+  // and the door rides the wall whose thin axis matches it.
+  RA.forgeDoorOwns = function (door, box) {
+    if (!RA.forgeDoorPierces(door, box)) return false;
+    const sx = Math.abs(box.x1 - box.x0);
+    const sz = Math.abs(box.z1 - box.z0);
+    const dx = Math.abs(door.x1 - door.x0);
+    const dz = Math.abs(door.z1 - door.z0);
+    return (sx <= sz) === (dx <= dz);
+  };
+
+  // Slide along the wall. The thin axis stays on the wall the door already cuts.
+  RA.forgeSlideDoor = function (door, dx, dz, boxes) {
+    if (!door) return null;
+    const sx = Math.abs(door.x1 - door.x0);
+    const sz = Math.abs(door.z1 - door.z0);
+    const thinX = sx <= sz;
+    let x0 = door.x0, x1 = door.x1, z0 = door.z0, z1 = door.z1;
+    if (thinX) { z0 += dz; z1 += dz; }
+    else { x0 += dx; x1 += dx; }
+    let wall = null;
+    const list = boxes || [];
+    for (let i = 0; i < list.length; i++) {
+      if (RA.forgeDoorOwns(door, list[i])) { wall = list[i]; break; }
+    }
+    if (!wall) return null;
+    const wx = forgeLoHi(wall.x0, wall.x1);
+    const wz = forgeLoHi(wall.z0, wall.z1);
+    if (thinX) {
+      const span = z1 - z0;
+      let a = z0;
+      if (a < wz[0]) a = wz[0];
+      if (a + span > wz[1]) a = wz[1] - span;
+      if (a < wz[0] - 0.001 || span > wz[1] - wz[0] + 0.001) return null;
+      z0 = a;
+      z1 = a + span;
+      x0 = wx[0];
+      x1 = wx[1];
+    } else {
+      const span = x1 - x0;
+      let a = x0;
+      if (a < wx[0]) a = wx[0];
+      if (a + span > wx[1]) a = wx[1] - span;
+      if (a < wx[0] - 0.001 || span > wx[1] - wx[0] + 0.001) return null;
+      x0 = a;
+      x1 = a + span;
+      z0 = wz[0];
+      z1 = wz[1];
+    }
+    const next = { x0: x0, x1: x1, z0: z0, z1: z1, y: door.y, h: door.h };
+    return RA.forgeDoorPierces(next, wall) ? next : null;
+  };
+
+  function forgeSplitBox(box, doors) {
+    const x = forgeLoHi(box.x0, box.x1);
+    const y = forgeLoHi(box.y0, box.y1);
+    const z = forgeLoHi(box.z0, box.z1);
+    const whole = { x0: x[0], y0: y[0], z0: z[0], x1: x[1], y1: y[1], z1: z[1] };
+    const cuts = [];
+    (doors || []).forEach(function (d) {
+      if (RA.forgeDoorPierces(d, box)) cuts.push(d);
+    });
+    if (!cuts.length) return [whole];
+    const parts = [];
+    function push(xa, ya, za, xb, yb, zb) {
+      if (xb - xa < 0.2 || yb - ya < 0.2 || zb - za < 0.2) return;
+      parts.push({ x0: xa, y0: ya, z0: za, x1: xb, y1: yb, z1: zb });
+    }
+    const alongX = (z[1] - z[0]) <= (x[1] - x[0]);
+    const gaps = cuts.map(function (d) {
+      let open0 = d.y;
+      if (open0 <= y[0] + 0.05) open0 = y[0];
+      const open1 = d.y + d.h;
+      if (alongX) return [Math.max(x[0], Math.min(d.x0, d.x1)), Math.min(x[1], Math.max(d.x0, d.x1)), open0, open1];
+      return [Math.max(z[0], Math.min(d.z0, d.z1)), Math.min(z[1], Math.max(d.z0, d.z1)), open0, open1];
+    }).sort(function (a, b) { return a[0] - b[0]; });
+    let cursor = alongX ? x[0] : z[0];
+    const end = alongX ? x[1] : z[1];
+    const seam = 0.01;
+    for (let i = 0; i < gaps.length; i++) {
+      let g0 = gaps[i][0];
+      const g1 = gaps[i][1];
+      if (g1 <= cursor + 0.001) continue;
+      if (g0 < cursor) g0 = cursor;
+      if (g0 > cursor) {
+        if (alongX) push(cursor, y[0], z[0], g0, y[1], z[1]);
+        else push(x[0], y[0], cursor, x[1], y[1], g0);
+      }
+      const sill = gaps[i][2];
+      const head = Math.min(y[1], gaps[i][3]);
+      const a = g0 + seam;
+      const b = g1 - seam;
+      if (b > a) {
+        if (sill > y[0] + 0.02) {
+          if (alongX) push(a, y[0], z[0], b, sill, z[1]);
+          else push(x[0], y[0], a, x[1], sill, b);
+        }
+        if (head < y[1] - 0.02) {
+          if (alongX) push(a, head, z[0], b, y[1], z[1]);
+          else push(x[0], head, a, x[1], y[1], b);
+        }
+      }
+      cursor = g1;
+    }
+    if (cursor < end - 0.001) {
+      if (alongX) push(cursor, y[0], z[0], end, y[1], z[1]);
+      else push(x[0], y[0], cursor, x[1], y[1], end);
+    }
+    return parts.length ? parts : [whole];
+  }
+
+  function forgeDoorFrame(world, door, index) {
+    const mat = forgeDoorFrame.mat || (forgeDoorFrame.mat = new THREE.MeshBasicMaterial({ color: 0x9be7ff }));
+    const x = forgeLoHi(door.x0, door.x1);
+    const z = forgeLoHi(door.z0, door.z1);
+    const y0 = door.y;
+    const y1 = door.y + door.h;
+    const alongX = (x[1] - x[0]) >= (z[1] - z[0]);
+    const inset = 0.02;
+    const bar = 0.08;
+    function frame(xa, ya, za, xb, yb, zb) {
+      const mesh = addBox(world, mat, xa, ya, za, xb, yb, zb, { solid: false });
+      forgeTag(mesh, "door", index);
+    }
+    const head = door.h >= 2.05;
+    if (alongX) {
+      const za = z[0] + inset;
+      const zb = z[1] - inset;
+      if (zb - za < 0.04) return;
+      const jambTop = head ? y1 - inset - bar - 0.01 : y1 - inset;
+      frame(x[0] + inset, y0, za, x[0] + inset + bar, jambTop, zb);
+      frame(x[1] - inset - bar, y0, za, x[1] - inset, jambTop, zb);
+      if (head) frame(x[0] + inset + bar + 0.01, y1 - inset - bar, za, x[1] - inset - bar - 0.01, y1 - inset, zb);
+    } else {
+      const xa = x[0] + inset;
+      const xb = x[1] - inset;
+      if (xb - xa < 0.04) return;
+      const jambTop = head ? y1 - inset - bar - 0.01 : y1 - inset;
+      frame(xa, y0, z[0] + inset, xb, jambTop, z[0] + inset + bar);
+      frame(xa, y0, z[1] - inset - bar, xb, jambTop, z[1] - inset);
+      if (head) frame(xa, y1 - inset - bar, z[0] + inset + bar + 0.01, xb, y1 - inset, z[1] - inset - bar - 0.01);
+    }
+  }
+
+  function forgeSpan(box) {
+    const x0 = Math.min(box.x0, box.x1), x1 = Math.max(box.x0, box.x1);
+    const y0 = Math.min(box.y0, box.y1), y1 = Math.max(box.y0, box.y1);
+    const z0 = Math.min(box.z0, box.z1), z1 = Math.max(box.z0, box.z1);
+    return { x0: x0, x1: x1, y0: y0, y1: y1, z0: z0, z1: z1, sx: x1 - x0, sy: y1 - y0, sz: z1 - z0 };
+  }
+
+  function forgeSlabSpan(s) {
+    return s.sy <= 1.25 && s.sx >= 2 && s.sz >= 2;
+  }
+
+  function forgeXZHit(a, b) {
+    const ox = Math.min(a.x1, b.x1) - Math.max(a.x0, b.x0);
+    const oz = Math.min(a.z1, b.z1) - Math.max(a.z0, b.z0);
+    return ox > 0.2 && oz > 0.2;
+  }
+
+  // A roof sits clearly above another floor. The ground floor has nothing under it.
+  function forgeRoof(box, boxes) {
+    const s = forgeSpan(box);
+    if (!forgeSlabSpan(s)) return false;
+    const list = boxes || [];
+    for (let i = 0; i < list.length; i++) {
+      const other = list[i];
+      if (!other || other === box) continue;
+      const o = forgeSpan(other);
+      if (!forgeSlabSpan(o)) continue;
+      if (o.y1 > s.y0 - 0.9) continue;
+      if (forgeXZHit(s, o)) return true;
+    }
+    return false;
+  }
+
+  RA.forgeCutHidden = function (box, boxes, mode, storyY, cam, target) {
+    if (!box || mode === "up" || mode == null) return false;
+    const s = forgeSpan(box);
+    const slab = forgeSlabSpan(s);
+    const wall = !slab && Math.min(s.sx, s.sz) <= 1.5 && s.sy >= 1 && Math.max(s.sx, s.sz) >= 1.2;
+    if (slab) {
+      // The floor of the level being edited stays. A basement, or the
+      // story below, can make that slab look like a roof.
+      if (storyY != null && Math.abs(s.y1 - storyY) <= 0.2) return false;
+      if (s.y0 > storyY + 0.35) return true;
+      if (forgeRoof(box, boxes)) return true;
+      if (mode !== "down") return false;
+      const list = boxes || [];
+      for (let i = 0; i < list.length; i++) {
+        const other = list[i];
+        if (!other || other === box) continue;
+        const o = forgeSpan(other);
+        if (!forgeSlabSpan(o)) continue;
+        if (o.y1 > s.y0 + 0.08) continue;
+        if (forgeXZHit(s, o)) return true;
+      }
+      return false;
+    }
+    if (!wall) return false;
+    if (mode === "down") return true;
+    // Walls of this level stay. Hiding the side that faced the camera
+    // made them appear and disappear as the view turned.
+    if (s.y0 > storyY + 0.35) return true;
+    return false;
+  };
+
+  // Center of the editor pick volume, above the saved point.
+  const FORGE_MARK_LIFT = { pickup: 0.575, spawn: 0.85, pad: 0.35, light: 0.3, flag: 0.8 };
+
+  RA.forgeBoxSlab = function (box) {
+    if (!box) return false;
+    return forgeSlabSpan(forgeSpan(box));
+  };
+
+  // A roof or an upper floor. The working floor itself is not a lid.
+  RA.forgeIsLid = function (box, boxes, storyY) {
+    if (!box) return false;
+    const s = forgeSpan(box);
+    if (!forgeSlabSpan(s)) return false;
+    const story = storyY != null ? storyY : 0;
+    if (s.y0 > story + 0.35) return true;
+    const list = boxes || [];
+    for (let i = 0; i < list.length; i++) {
+      const other = list[i];
+      if (!other || other === box) continue;
+      const o = forgeSpan(other);
+      if (!forgeSlabSpan(o)) continue;
+      if (o.y1 > s.y0 + 0.08) continue;
+      if (forgeXZHit(s, o)) return true;
+    }
+    return false;
+  };
+
+  // Housing sits 0.25 above the stored y. A ceiling uses the underside.
+  // Open air hangs a short way above the floor, clear of the cross.
+  RA.forgeLampY = function (boxes, x, z, floorY) {
+    const floor = floorY != null && floorY === floorY ? floorY : 0;
+    let under = null;
+    const list = boxes || [];
+    for (let i = 0; i < list.length; i++) {
+      const s = forgeSpan(list[i]);
+      if (!forgeSlabSpan(s)) continue;
+      if (x <= s.x0 + 0.05 || x >= s.x1 - 0.05 || z <= s.z0 + 0.05 || z >= s.z1 - 0.05) continue;
+      if (s.y0 <= floor + 0.5) continue;
+      if (under == null || s.y0 < under) under = s.y0;
+    }
+    if (under != null) return under - 0.33;
+    return floor + 2.6;
+  };
+
+  // The floor the lamp hangs over. Move and the ring use this, not the lamp.
+  RA.forgeLampFloor = function (boxes, x, y, z, fallback) {
+    const cap = y != null && y === y ? y - 0.4 : 1e9;
+    let top = null;
+    const list = boxes || [];
+    for (let i = 0; i < list.length; i++) {
+      const s = forgeSpan(list[i]);
+      if (!forgeSlabSpan(s)) continue;
+      if (x <= s.x0 + 0.05 || x >= s.x1 - 0.05 || z <= s.z0 + 0.05 || z >= s.z1 - 0.05) continue;
+      if (s.y1 > cap) continue;
+      if (top == null || s.y1 > top) top = s.y1;
+    }
+    if (top != null) return top;
+    return fallback != null && fallback === fallback ? fallback : 0;
+  };
+
+  RA.forgeMarkPoint = function (kind, obj) {
+    if (!obj) return null;
+    const lift = FORGE_MARK_LIFT[kind];
+    if (lift == null) return null;
+    if (kind === "flag") {
+      const y = obj[1];
+      if (obj[0] == null || obj[2] == null || y == null || y !== y) return null;
+      return { x: obj[0], y: y + lift, z: obj[2] };
+    }
+    if (obj.x == null || obj.z == null || obj.y == null || obj.y !== obj.y) return null;
+    return { x: obj.x, y: obj.y + lift, z: obj.z };
+  };
+
+  // Cutaway sets visible false. The raycaster still hits those meshes.
+  RA.forgeShown = function (node) {
+    if (!node) return false;
+    let n = node;
+    while (n) {
+      if (n.visible === false) return false;
+      n = n.parent;
+    }
+    return true;
+  };
+
+  // Height the select drag follows. A stored 0 stays 0.
+  RA.forgeDragY = function (kind, obj, levelY) {
+    const fallback = levelY != null ? levelY : 0;
+    if (!obj) return fallback;
+    let y = null;
+    if (kind === "flag") y = obj[1];
+    else if (kind === "lava" || obj.y != null) y = obj.y;
+    else if (obj.y0 != null) y = obj.y0;
+    return y != null && y === y ? y : fallback;
+  };
+
+  // Select and erase. A ceiling gives way to the piece under it.
+  // A nearer wall or floor stays. marker is a near miss, already measured along the ray.
+  RA.forgeChoosePick = function (hits, marker, isLid, isSlab) {
+    const list = hits || [];
+    const reach = 6;
+    const mark = marker && marker.dist != null && marker.dist === marker.dist ? marker : null;
+    let lid = null;
+    let blocked = false;
+    for (let i = 0; i < list.length; i++) {
+      const h = list[i];
+      if (!h || h.dist == null) continue;
+      const lidHit = !!(isLid && isLid(h));
+      const slabHit = !!(isSlab && isSlab(h));
+      if (lid) {
+        if (h.dist > lid.dist + reach) break;
+        if (lidHit) continue;
+        if (!slabHit) return h;
+        if (mark && mark.dist > lid.dist && mark.dist < h.dist - 0.02) return mark;
+        blocked = true;
+        break;
+      }
+      if (lidHit) {
+        lid = h;
+        continue;
+      }
+      if (slabHit && mark && mark.dist < h.dist - 0.02) return mark;
+      return h;
+    }
+    if (!blocked && mark && lid && mark.dist > lid.dist && mark.dist <= lid.dist + reach) return mark;
+    if (mark && !lid && list.length === 0) return mark;
+    return lid;
+  };
+
   RA.normalizeForgeMap = function (raw) {
     if (!raw || typeof raw !== "object") return null;
     let id = String(raw.id || "");
@@ -1968,6 +2403,18 @@ window.RA = window.RA || {};
       if (x[1] - x[0] < 1 || z[1] - z[0] < 1) return;
       lava.push({ x0: x[0], x1: x[1], z0: z[0], z1: z[1], y: forgeClamp(forgeNum(p.y, -2), -32, 24) });
     });
+    const doors = [];
+    (raw.doors || []).slice(0, 64).forEach(function (p) {
+      if (!p) return;
+      const x = forgePair([p.x0, p.x1]);
+      const z = forgePair([p.z0, p.z1]);
+      if (x[1] - x[0] < 0.2 || z[1] - z[0] < 0.2) return;
+      doors.push({
+        x0: x[0], x1: x[1], z0: z[0], z1: z[1],
+        y: forgeClamp(forgeNum(p.y, 0), -64, 64),
+        h: forgeClamp(forgeNum(p.h, 2.5), 0.4, 16),
+      });
+    });
     const flags = [];
     (raw.flags || []).slice(0, 2).forEach(function (p) {
       if (!p) return;
@@ -1995,6 +2442,7 @@ window.RA = window.RA || {};
       killY: forgeClamp(forgeNum(raw.killY, -16), -40, -4),
       autoPaths: raw.autoPaths === false ? false : true,
       boxes: boxes,
+      doors: doors,
       stairs: stairs,
       spawns: spawns,
       pickups: pickups,
@@ -2186,11 +2634,17 @@ window.RA = window.RA || {};
     function grow(x, z) { span = Math.max(span, Math.abs(x), Math.abs(z)); }
 
     (def.boxes || []).forEach(function (b, i) {
-      const mesh = addBox(world, mats[b.mat] || mats.concrete, b.x0, b.y0, b.z0, b.x1, b.y1, b.z1, { tile: 3 });
-      forgeTag(mesh, "box", i);
+      const mat = mats[b.mat] || mats.concrete;
+      const parts = forgeSplitBox(b, def.doors || []);
+      for (let p = 0; p < parts.length; p++) {
+        const part = parts[p];
+        const mesh = addBox(world, mat, part.x0, part.y0, part.z0, part.x1, part.y1, part.z1, { tile: 3 });
+        forgeTag(mesh, "box", i);
+      }
       grow(b.x0, b.z0);
       grow(b.x1, b.z1);
     });
+    (def.doors || []).forEach(function (d, i) { forgeDoorFrame(world, d, i); });
 
     (def.stairs || []).forEach(function (s, i) {
       const before = world.group.children.length;
@@ -2232,6 +2686,9 @@ window.RA = window.RA || {};
     (def.lights || []).forEach(function (p, i) {
       const before = world.group.children.length;
       lamp(world, p.x, p.y, p.z, mats);
+      const glow = new THREE.PointLight(0xfff1d6, 0.85, 12, 2);
+      glow.position.set(p.x, p.y - 0.2, p.z);
+      world.group.add(glow);
       forgeTagRange(world, before, "light", i);
     });
 
@@ -2252,6 +2709,54 @@ window.RA = window.RA || {};
     return world;
   }
 
+  function forgeItemSprite(type) {
+    const info = (RA.FORGE_ITEM_INFO && RA.FORGE_ITEM_INFO[type]) || { label: String(type || "").toUpperCase() };
+    const cache = forgeItemSprite.cache || (forgeItemSprite.cache = {});
+    if (!cache[type]) {
+      const canvas = document.createElement("canvas");
+      canvas.width = 512;
+      canvas.height = 128;
+      const g = canvas.getContext("2d");
+      g.fillStyle = "rgba(4, 10, 16, 0.82)";
+      g.fillRect(0, 8, 512, 112);
+      const glow = (RA.pickupDef && RA.pickupDef[type] && RA.pickupDef[type].glow) || 0x9fd7ff;
+      g.fillStyle = "#" + (glow >>> 0).toString(16).padStart(6, "0").slice(-6);
+      g.fillRect(0, 8, 18, 112);
+      g.font = "700 64px sans-serif";
+      g.textAlign = "center";
+      g.textBaseline = "middle";
+      g.fillStyle = "#f4fbff";
+      g.fillText(info.label, 264, 64);
+      const tex = new THREE.CanvasTexture(canvas);
+      if (THREE.SRGBColorSpace) tex.colorSpace = THREE.SRGBColorSpace;
+      cache[type] = new THREE.SpriteMaterial({ map: tex, transparent: true, depthTest: false });
+    }
+    const sprite = new THREE.Sprite(cache[type]);
+    sprite.center.set(0.5, 0);
+    sprite.position.y = 0.55;
+    sprite.scale.set(2.2, 0.55, 1);
+    sprite.raycast = function () {};
+    return sprite;
+  }
+
+  function forgePickupGuide(type) {
+    let vis;
+    const kind = RA.pickupDef && RA.pickupDef[type] && RA.pickupDef[type].kind;
+    const itemMat = forgePickupGuide.itemMat || (forgePickupGuide.itemMat = {});
+    if (kind === "weapon" && RA.createPickupVisual) vis = RA.createPickupVisual(type);
+    else {
+      if (!itemMat[type]) {
+        const glow = (RA.pickupDef && RA.pickupDef[type] && RA.pickupDef[type].glow) || 0xff6688;
+        itemMat[type] = new THREE.MeshBasicMaterial({ color: glow });
+      }
+      vis = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.42, 0.42), itemMat[type]);
+    }
+    vis.add(forgeItemSprite(type));
+    return vis;
+  }
+
+  RA.forgePickupGuide = forgePickupGuide;
+
   function forgeGuides(world, def) {
     const spawnMat = forgeGuides.spawnMat || (forgeGuides.spawnMat = new THREE.MeshBasicMaterial({ color: 0x5ce8ff }));
     const noseMat = forgeGuides.noseMat || (forgeGuides.noseMat = new THREE.MeshBasicMaterial({ color: 0xfff2c4 }));
@@ -2260,34 +2765,37 @@ window.RA = window.RA || {};
       new THREE.MeshBasicMaterial({ color: 0xff4d4d }),
     ]);
     const dotMat = forgeGuides.dotMat || (forgeGuides.dotMat = new THREE.MeshBasicMaterial({ color: 0x8fd8ff }));
-    const itemMat = forgeGuides.itemMat || (forgeGuides.itemMat = {});
+    const hitMat = forgeGuides.hitMat || (forgeGuides.hitMat = new THREE.MeshBasicMaterial({ transparent: true, opacity: 0, depthWrite: false }));
 
     (def.spawns || []).forEach(function (s, i) {
       const g = new THREE.Group();
-      const body = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.32, 0.08, 8), spawnMat);
-      body.position.y = 0.06;
-      const nose = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.1, 0.5), noseMat);
+      const post = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.12, 1.55, 8), spawnMat);
+      post.position.y = 0.78;
+      const nose = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.12, 0.42), noseMat);
       const yaw = s.yaw || 0;
-      nose.position.set(-Math.sin(yaw) * 0.48, 0.12, -Math.cos(yaw) * 0.48);
-      g.add(body);
+      nose.position.set(-Math.sin(yaw) * 0.55, 1.15, -Math.cos(yaw) * 0.55);
+      const ringGeo = forgeGuides.ringGeo || (forgeGuides.ringGeo = new THREE.RingGeometry(0.32, 0.46, 20));
+      const ring = new THREE.Mesh(ringGeo, noseMat);
+      ring.rotation.x = -Math.PI / 2;
+      ring.position.y = 0.04;
+      ring.raycast = function () {};
+      const hit = new THREE.Mesh(new THREE.CylinderGeometry(0.45, 0.45, 1.7, 8), hitMat);
+      hit.position.y = 0.85;
+      g.add(post);
       g.add(nose);
+      g.add(ring);
+      g.add(hit);
       g.position.set(s.x, s.y, s.z);
       world.group.add(g);
       forgeTag(g, "spawn", i);
     });
 
     (def.pickups || []).forEach(function (p, i) {
-      let vis;
-      const kind = RA.pickupDef && RA.pickupDef[p.type] && RA.pickupDef[p.type].kind;
-      if (kind === "weapon" && RA.createPickupVisual) vis = RA.createPickupVisual(p.type);
-      else {
-        if (!itemMat[p.type]) {
-          const glow = (RA.pickupDef && RA.pickupDef[p.type] && RA.pickupDef[p.type].glow) || 0xff6688;
-          itemMat[p.type] = new THREE.MeshBasicMaterial({ color: glow });
-        }
-        vis = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.42, 0.42), itemMat[p.type]);
-      }
+      const vis = forgePickupGuide(p.type);
       vis.position.set(p.x, p.y, p.z);
+      const grab = new THREE.Mesh(new THREE.BoxGeometry(1.1, 1.15, 1.1), hitMat);
+      grab.position.y = FORGE_MARK_LIFT.pickup;
+      vis.add(grab);
       world.group.add(vis);
       forgeTag(vis, "pickup", i);
     });
@@ -2295,8 +2803,13 @@ window.RA = window.RA || {};
     (def.flags || []).forEach(function (f, i) {
       const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 1.35, 6), flagMat[i] || flagMat[0]);
       pole.position.set(f[0], f[1] + 0.7, f[2]);
+      const grab = new THREE.Mesh(new THREE.CylinderGeometry(0.4, 0.4, 1.6, 8), hitMat);
+      const at = RA.forgeMarkPoint("flag", f);
+      grab.position.set(at.x, at.y, at.z);
       world.group.add(pole);
+      world.group.add(grab);
       forgeTag(pole, "flag", i);
+      forgeTag(grab, "flag", i);
     });
 
     const dots = world.waypoints;
@@ -2308,6 +2821,47 @@ window.RA = window.RA || {};
       world.group.add(dot);
       world.guideDots.push(dot);
     }
+
+    (def.pads || []).forEach(function (p, i) {
+      const at = RA.forgeMarkPoint("pad", p);
+      if (!at) return;
+      const grab = new THREE.Mesh(new THREE.BoxGeometry(1.4, 0.7, 1.4), hitMat);
+      grab.position.set(at.x, at.y, at.z);
+      world.group.add(grab);
+      forgeTag(grab, "pad", i);
+    });
+
+    (def.lights || []).forEach(function (p, i) {
+      const at = RA.forgeMarkPoint("light", p);
+      if (!at) return;
+      const grab = new THREE.Mesh(new THREE.BoxGeometry(1.4, 0.9, 1.4), hitMat);
+      grab.position.set(at.x, at.y, at.z);
+      world.group.add(grab);
+      forgeTag(grab, "light", i);
+      const floor = RA.forgeLampFloor(def.boxes, p.x, p.y, p.z, p.y);
+      const lightMat = forgeGuides.lightMat || (forgeGuides.lightMat = new THREE.MeshBasicMaterial({
+        color: 0x5ce8ff, depthTest: false, transparent: true, opacity: 0.9,
+      }));
+      const ringGeo = forgeGuides.lightRing || (forgeGuides.lightRing = new THREE.RingGeometry(0.32, 0.5, 20));
+      const ring = new THREE.Mesh(ringGeo, lightMat);
+      ring.rotation.x = -Math.PI / 2;
+      ring.position.set(p.x, floor + 0.06, p.z);
+      ring.renderOrder = 4;
+      ring.raycast = function () {};
+      world.group.add(ring);
+      const drop = p.y - floor;
+      if (drop > 0.45) {
+        const stem = new THREE.Mesh(new THREE.BoxGeometry(0.04, drop, 0.04), lightMat);
+        stem.position.set(p.x, floor + drop * 0.5, p.z);
+        stem.renderOrder = 4;
+        stem.raycast = function () {};
+        world.group.add(stem);
+      }
+      const foot = new THREE.Mesh(new THREE.BoxGeometry(1.2, 0.45, 1.2), hitMat);
+      foot.position.set(p.x, floor + 0.28, p.z);
+      world.group.add(foot);
+      forgeTag(foot, "light", i);
+    });
   }
 
   const auditA = new THREE.Vector3();

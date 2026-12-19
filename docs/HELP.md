@@ -1,6 +1,6 @@
 # Radiant Arena Help
 
-**Version 1.3.3**
+**Version 1.3.10**
 
 A fast arena deathmatch shooter. Four maps, bots, nine guns. Original work. Not affiliated with Epic Games.
 
@@ -28,7 +28,7 @@ Open this from the project, or use **Help → Controls** in the app.
 | **QUIT GAME** | Exit Radiant Arena (pause menu or lobby) |
 | Match over → **RETURN TO LOBBY** | Back to the title screen |
 
-The HUD shows `ESC / P · MENU` during a match. Pausing releases the mouse so you can click the buttons. Switching to another app pauses the match, releases the mouse, and clears the keys you were holding. The match stays paused until you resume. A Command shortcut still goes to the menu, and letting go of a move key or a mouse button reaches the game, so you do not keep running or firing.
+The HUD shows `ESC / P · MENU` during a match. Pausing releases the mouse so you can click the buttons. Switching to another app pauses the match, releases the mouse, and clears the keys you were holding. The match stays paused until you resume. A Command shortcut still goes to the menu, and letting go of a move key or a mouse button reaches the game, so you do not keep running or firing. During a match, a move key, jump, or crouch the keyboard has released is cleared, so the marine stops when no button is held.
 
 ## Combat
 
@@ -38,22 +38,23 @@ The HUD shows `ESC / P · MENU` during a match. Pausing releases the mouse so yo
 | Mouse | Look |
 | `Space` | Jump |
 | Double-tap a move key | Dodge |
-| `Control` | Crouch |
+| `Control` | Crouch. Under a low ceiling the crouch stays until there is room to stand |
 | Left mouse | Fire |
 | Right mouse | Alt-fire · Ion Rail zoom |
 | `1`–`9` / wheel | Switch weapons |
 | `Tab` | Scoreboard |
 | `F` | On the carrier, drop or raise the shuttle-bay field when you are at the console. Shooting the switch does the same |
 
-You spawn with an **Enforcer** and **Impact Gauntlet**. Other guns are on the map. An empty gun switches to the Enforcer, then to the Gauntlet. Instagib and Rail have no Gauntlet, so they stay on the rail.
+You spawn with an **Enforcer** and **Impact Gauntlet**. Other guns are on the map. Pick up a second Enforcer while you still have rounds in one, and you hold a pistol in each hand. They share the magazine. Each click fires the next pistol, at the same rate and damage, and the name reads **ENFORCERS**. A full magazine still takes that second pistol. An empty Enforcer is a single pistol again. A respawn returns to one. An empty gun switches to the Enforcer, then to the Gauntlet. Instagib and Rail have no Gauntlet, so they stay on the rail. A death drops the gun that was in that hand, with the rounds still in it. Anyone still standing can pick it up. It fades after 25 seconds. The gauntlet stays with the body. A gun that falls into the pit, the core, or an open shuttle bay is gone.
 
-- **Shock Lance** — primary beam, alt orb. Shoot the orb with the beam for a **shock combo**.
+- **Shock Lance** — primary beam, alt orb. Shoot the orb with the beam for a **shock combo**. Hitscan streaks follow the shot, including straight up and straight down.
+- **Shard Cannon** — a spread of pellets. The alt grenade bounces off walls and floors, and explodes on a fighter or when the fuse runs out.
 - **Ion Rail** — hold fire to charge (you will hear the whine), then it fires. Right mouse zooms. Under Instagib the charge is skipped and one click kills.
 - **Stinger** — hold fire; barrels spin up before it shreds.
-- **Rocket Pod** — splash damages you too, and a blast next to a fighter hits them. A wall between you and the blast blocks it. Shoot the floor to rocket-jump. A shot that deals no damage does not shove you. Teammates and a marine who just spawned stay put.
+- **Rocket Pod** — splash damages you too, and a blast next to a fighter hits them. A wall between you and the blast blocks it. Shoot the floor to rocket-jump. The alt is a slow grenade that arcs and explodes when it lands. A shot that deals no damage does not shove you. Teammates and a marine who just spawned stay put.
 - **Sludge Gun** — the small blob leaves a small puddle. The fat glob covers the wider puddle it leaves.
 
-Armor soaks about half of incoming damage. Lava, falling off Aether, the carrier's reactor, and an open shuttle bay will kill you. Gold plates are jump pads. Near the carrier console the HUD reads **F · DROP FIELD** or **F · RAISE FIELD**.
+Armor soaks about half of incoming damage. An ammo box gives the gun in hand its own count: forty Enforcer rounds, fifteen Shock, eight Shard, five rockets, forty-five Stinger, twelve Sludge, four Rail. The Gauntlet and the Nova leave the box. Mega health takes you to 200, then that extra health wears back to 100. Lava, falling off Aether, the carrier's reactor, and an open shuttle bay will kill you. Gold plates are jump pads. Near the carrier console the HUD reads **F · DROP FIELD** or **F · RAISE FIELD**.
 
 The Rail, the Mega, and the Nova announce a second before they return: a short tone, the name in the center of the screen, and a light on the pedestal. Bots who still want that item run for it. Health, armor, and the other guns come back on their timers without that warning.
 
@@ -65,7 +66,7 @@ When a living opponent frags you, the view switches to their eyes until you resp
 
 ## Capture the flag
 
-You are blue. Bots alternate red and blue, so the sides stay even. The score line reads **BLUE** and **RED**. While you carry the flag, the ammo line reads **FLAG**.
+You are blue. Bots fill the smaller side, and a tie goes to red, so an even number of bots leaves red one ahead. The score line reads **BLUE** and **RED**. While you carry the flag, the ammo line reads **FLAG**.
 
 Touch the enemy flag to pick it up. Carry it to your own flag and touch that flag while yours is still home. That is one capture. If your flag is gone, walk over the dropped flag to bring it home before you can score.
 
@@ -80,7 +81,7 @@ The flags stand in the Foundry corners, on the ground floor of each Aether tower
 - **DM-Warehouse** — tall depot of rooms on three levels. The belt hits when it shoves you. Shoot the gantry load and it falls on whoever is underneath, then hangs itself again. When the hoist reaches the loft it knocks anyone waiting on the lip. The hoist can still be ridden, and a jump on the deck climbs as high as a jump on the floor
 - **DM-Carrier** — a ship larger than the warehouse, two decks joined by corridors. Engineering burns around a live core. Crew quarters and command are upstairs. One shuttle sits in a small bay. The bay door is a force field and it starts closed. Stand at the console in the next room and press **F**, or shoot the switch, to drop it. Anyone still in the bay is blown into space. The same control raises the field. Bots drop it to vent an enemy when no teammate is in the bay, raise it to save a teammate, and raise it again once the bay is empty, including in capture. Standing in the core burns you. The deck past the warning line is solid. The shuttle bay is the only way into space
 
-Bots follow those routes. In the warehouse they ride the hoist from the center hall, and on Aether they take the center pad up to the bridge. Wing routes still use the stairs. They walk up to the weapon pickups. A hurt bot leaves an armor plate it is already full on. A hoist ride ends when that bot dies. In a fight on open ground they run a straight line, then hold a short step to one side. In capture a route starts from a waypoint on their own floor that they can see, so a wall does not pin them.
+Bots follow those routes. In the warehouse they ride the hoist from the center hall, and on Aether they take the center pad up to the bridge. A miss off that pad, or a fall off the hoist, sends the bot back to a route. Wing routes still use the stairs. They walk up to the weapon pickups, and they pick up a gun a fighter dropped. A hurt bot leaves an armor plate it is already full on. A hoist ride ends when that bot dies. In a fight on open ground they run a straight line, then hold a short step to one side. They miss some shots, on the spread set for that skill. A rail charges before it fires, and the Stinger spins up. They keep the gun they have until the distance has clearly left its range. In capture a route starts from a waypoint on their own floor that they can see, so a wall does not pin them.
 
 ## Map Forge
 
@@ -88,19 +89,27 @@ Bots follow those routes. In the warehouse they ride the hoist from the center h
 
 | Control | Action |
 |---------|--------|
-| Left drag | Use the tool (floor, wall, block, lava) |
-| Click | Place stairs, a spawn, an item, a pad, a light, or a flag |
-| Right drag | Look around |
+| Left drag | Floor, wall, block, or lava. The first click stays a corner. The gold cross is the grid point |
+| Click | Door, stairs, a spawn, an item, a pad, a light, or a flag. It commits where you release |
+| Right drag | Slide the map while north is up. **TOP** brings the orbit back, and then a drag looks around |
 | Scroll | Zoom |
-| `W A S D` | Slide the view |
+| `W A S D` | Slide the view. With north up, W is north and D is east. D still slides. The door is O |
+| **TOP** | North up. The fine grid is one square |
 | `[` `]` | Working level down / up |
-| `1`–`0`, `L`, `G`, `X` | Tools: look through light, then lava, flag, erase |
+| `V` | WALLS UP, CUTAWAY, WALLS DOWN |
+| `1` LOOK, `2` SELECT, `3` FLOOR, `4` WALL, `O` DOOR | Then `5` BLOCK, `6` STAIRS, `7` SPAWN, `8` ITEM, `9` PAD, `0` LIGHT, `L` LAVA, `G` FLAG, `X` ERASE |
 | Undo | UNDO, or Command-Z |
 
-The top of a new floor is the working level. Walls and blocks sit on that level. Stairs climb toward **AIM** by the **RISE**. Put the top step on the upper floor. A gold pad launches you; leave a path around it. Lava does not cut a hole. Paint the floor as separate slabs, leave a gap, drop the level, and paint the pool in the gap.
+The top of a new floor is the working level. Walls and blocks sit on that level. A floor, wall, block, or pool grows through the cursor when the drag is short, and the edges stay on the grid. Stairs climb toward **AIM** by the **RISE**. Put the top step on the upper floor. A spawn faces **AIM**. The post shows that facing, and a square inside a wall steps to the nearest open one. A light hangs on the cross. The ghost shows that spot, under the ceiling when there is one, and a ring stays on the square. **SELECT** takes the piece or its name. The panel shows a spawn's number, position, and facing. A wall or a floor shows its corners and its size. Drag moves it on the grid, and the release uses the square under the pointer. Back on the square you grabbed, the piece stays. N, E, S, and W move it one square. A route line that names a spawn shows that spawn. The preview is the item or the footprint the release will place. A roof gives way to the piece under the cursor. A wall that is up stays the wall.
+
+**DOOR** (O) cuts a walk through the wall you click. The opening starts at the floor, with a header above it. Slide it along the wall, or erase it. Moving the wall carries the door. A door in a corner stays with the wall you cut, and a door on a high or low wall stays there when the map is reloaded.
+
+**V** cycles the view. **WALLS UP** shows the building. **CUTAWAY** hides the roof. The walls stay put when the view turns. The floor of the level you are editing stays up. **WALLS DOWN** hides every wall and roof. The ground floor stays in all three. A hidden piece is not a click, so you can select what is inside. **PLAY THIS MAP** builds the solid rooms again.
+
+The key on the left names every item, in the same color as the piece. A placed item wears that name. A gold pad launches you; leave a path around it. Lava does not cut a hole. Paint the floor as separate slabs, leave a gap, drop the level, and paint the pool in the gap.
 
 **Bot paths** marks the floors the bots can walk. Leave it on. Blue flag, then red flag, both on a floor. Place a spawn. A map with one flag keeps that flag, and the forge fills in the other. The forge checks the routes. It names a spawn with nothing under it, a missing spawn, a flag or an item the spawns cannot reach, and a floor the paths never join. The two flags need a route between them, including a stair or a jump pad. **PLAY THIS MAP** starts the match once those are fixed. The map is kept on this Mac and shows up in the map row. **SAVE A COPY** and **LOAD A COPY** move it as a file. **LOOK** picks the sky and the music: Foundry, Aether, Warehouse, or Carrier.
 
 ## Audio
 
-The lobby plays its own score. Foundry, Aether, Warehouse, and Carrier each have a different score that starts with the match and keeps playing through pause and the results card. Returning to the lobby brings the lobby theme back. Gunshots stay louder than the music. If the system is waiting for a click, the first click in the lobby starts the theme.
+The lobby plays its own score. Foundry, Aether, Warehouse, and Carrier each have a different score that starts with the match and keeps playing through pause and the results card. Returning to the lobby brings the lobby theme back. Gunshots stay louder than the music. **Mute music** in the lobby or on the pause screen silences the score and leaves the shots and the announcer. The choice is kept. If the system is waiting for a click, the first click in the lobby starts the theme.

@@ -288,6 +288,7 @@ window.RA = window.RA || {};
     };
 
     let music = null;
+    let musicWanted = true;
 
     function voiceAt(when, dest, freq, type, dur, peak, slide) {
       const o = ctx.createOscillator();
@@ -371,6 +372,7 @@ window.RA = window.RA || {};
 
     function startScore(score) {
       this.resume();
+      if (!musicWanted) return;
       if (music && music.id === score.id && music.alive) return;
       stopBed(music, 0.45);
       const bed = ctx.createGain();
@@ -551,12 +553,28 @@ window.RA = window.RA || {};
         chargeGain = null;
         chargeFilt = null;
       },
-      musicMenu() { startScore.call(this, SCORES.menu); },
+      musicMenu() {
+        if (!musicWanted) { stopBed(music, 0.25); music = null; return; }
+        startScore.call(this, SCORES.menu);
+      },
       musicMatch(mapId) {
         const score = SCORES[mapId] || SCORES.foundry;
+        if (!musicWanted) { stopBed(music, 0.25); music = null; return; }
         if (music && music.id === score.id) music.alive = false;
         startScore.call(this, score);
       },
+      setMusic(on) {
+        musicWanted = !!on;
+        this.resume();
+        const t = ctx.currentTime;
+        const g = musicBus.gain;
+        g.cancelScheduledValues(t);
+        const now = Math.max(0.0001, g.value || 0.0001);
+        g.setValueAtTime(now, t);
+        g.exponentialRampToValueAtTime(musicWanted ? 0.62 : 0.0001, t + 0.18);
+        if (!musicWanted) { stopBed(music, 0.2); music = null; }
+      },
+      musicOn() { return musicWanted; },
       stopMusic() { stopBed(music, 0.3); music = null; },
     };
   };

@@ -5,6 +5,95 @@ All notable changes to **Radiant Arena** are documented here.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project aims to follow [Semantic Versioning](https://semver.org/).
 
+## [1.3.10] - 2026-12-18
+
+### Added
+
+- Map Forge opens with north up. The fine grid is one square, and an N marks north. TOP brings the orbit back
+- The panel names the selected piece. A spawn shows its number, position, and facing. A wall or a floor shows its corners and its size. The preview is what the release will place
+- A route line that names a spawn shows that spawn. N, E, S, and W move the selected piece one square
+
+### Changed
+
+- Cutaway hides the roof. The walls of the level you are editing stay put when the view turns
+- Mega health above 100 wears back to 100 a little more slowly
+
+### Fixed
+
+- Dragging a Map Forge piece back onto the square you grabbed, then releasing, leaves it there
+
+## [1.3.9] - 2026-12-18
+
+### Changed
+
+- An ammo box fills the gun in hand by its own amount: forty Enforcer rounds, fifteen Shock, eight Shard, five rockets, forty-five Stinger, twelve Sludge, four Rail. The Gauntlet and the Nova leave the box
+- Mega health reaches 200, then the extra wears back to 100
+- A dropped gun fades after 25 seconds
+- In capture, bots fill the smaller side, and a tie goes to red, so an even number of bots leaves red one ahead
+- The About box points at this changelog
+
+### Fixed
+
+- A match opens at the field of view used in play
+- Fighters spread across the spawns. A point within about 2 m of someone living is left alone when another point is free, and a tie is shared
+- Bots miss some shots, on the spread already set for that skill. A rail charges before it fires, and the Stinger spins up. Instagib stays one click
+- A bot keeps its gun until the fight has clearly left that gun's range. Under 2.4 m it takes the Gauntlet, and an empty gun switches
+- The Shard Cannon's grenade bounces off walls and floors, and explodes on a fighter or when the fuse runs out
+- The Rocket Pod's alt is a slow grenade. It arcs, and it explodes when it lands. The primary rocket flies straight
+- Sparks, tracers, and muzzle flashes reuse a small set of effects, so a large explosion keeps its ring on screen
+
+## [1.3.8] - 2026-12-18
+
+### Added
+
+- Picking up a second Enforcer puts a pistol in each hand. They share the magazine. Each click fires the next pistol, at the same rate and damage. The name reads ENFORCERS. A respawn returns to one pistol
+
+### Fixed
+
+- A move key, jump, or crouch that stays down after you let go is released, so the marine stops when no button is held
+- Map Forge hangs a light on the square you click, under the ceiling when there is one. The ghost shows that spot, and a ring stays on the square
+
+## [1.3.7] - 2026-12-17
+
+### Fixed
+
+- A bot that misses the Aether center pad, or falls off the warehouse hoist, goes back to finding a route
+- Map Forge cutaway keeps the floor of the level you are editing. A roof that sticks one cell past a wall does not hide that back wall
+- A door in a corner stays with the wall you cut. Moving, raising, or erasing that wall takes the door with it. A door on a high or low wall stays there when the map is reloaded
+
+## [1.3.6] - 2026-12-17
+
+### Fixed
+
+- Hitscan streaks follow the shot, including straight up and straight down
+- Under a low ceiling, releasing crouch keeps the crouch until there is room to stand. Bots fit the same way
+- Number keys stay quiet during the death card
+
+## [1.3.5] - 2026-12-17
+
+### Added
+
+- A death drops the gun that was in hand, with the rounds still in it. Anyone still standing can pick it up. The gauntlet stays with the body. A gun that falls into the pit, the core, or an open shuttle bay is gone
+
+### Fixed
+
+- Map Forge cutaway keeps the back wall of a roofed room. The courtyard floor no longer hides every wall. Walls down still hides every wall and roof. The ground floor stays
+
+## [1.3.4] - 2026-12-17
+
+### Added
+
+- Map Forge names every item in the key, and a placed item wears that name
+- A door (O) cuts a walk through the wall you click. The opening starts at the floor, with a header above it. Move or erase the wall and the door goes with it
+- WALLS UP, CUTAWAY, and WALLS DOWN (V). Cutaway hides the roof and the walls facing you. Walls down hides every wall and roof. The ground floor stays. A match builds the solid map
+- Mute music in the lobby and on the pause screen. Shots and the announcer stay. The choice is kept
+
+### Changed
+
+- Floors, walls, blocks, and lava land on the grid line under the cursor. The gold cross marks that point. A short drag grows through the cursor. Stairs, spawns, items, pads, lights, and flags commit where you release
+- A spawn faces AIM. The post shows that facing. A square inside a wall steps to the nearest open one
+- Select and erase take the name or the piece. A roof gives way to what is under the cursor. A wall that is up stays the wall. A hidden wall is not a click. A drag stays on that piece, including a height of 0, and steps on the grid
+
 ## [1.3.3] - 2026-12-15
 
 ### Fixed

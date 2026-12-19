@@ -7,6 +7,7 @@ window.RA = window.RA || {};
     ["select", "2", "SELECT"],
     ["floor", "3", "FLOOR"],
     ["wall", "4", "WALL"],
+    ["door", "O", "DOOR"],
     ["block", "5", "BLOCK"],
     ["stair", "6", "STAIRS"],
     ["spawn", "7", "SPAWN"],
@@ -18,19 +19,20 @@ window.RA = window.RA || {};
     ["erase", "X", "ERASE"],
   ];
   const HINT = {
-    look: "Drag to look. Scroll zooms. WASD slides the view. The cyan post is north.",
-    select: "Click a piece, then drag it. RAISE and LOWER sit on the right.",
-    floor: "Drag a floor. The top of the slab is the working level.",
-    wall: "Drag a wall along the longer direction. It sits on this level.",
-    block: "Drag a crate or a pillar. BLOCK sets how tall it is.",
-    stair: "Click the start. Stairs climb toward AIM, by the rise, onto the next floor.",
-    spawn: "Click to plant a spawn. Fighters appear on this level.",
-    item: "Click to plant the highlighted item.",
-    pad: "Click to plant a gold jump pad. Leave a walk around it.",
-    light: "Click to hang a lamp.",
-    lava: "Drag a pool on this level. Leave a hole in the floor, or the pool sits inside it.",
-    flag: "Click for the blue flag, then the red flag. Put both on a floor.",
-    erase: "Click a piece to remove it.",
+    look: "Drag to look around. Scroll zooms. WASD slides the view. TOP puts north up.",
+    select: "Click a piece, or a spawn named in the route list. Drag it, or move it one square with N, E, S, and W.",
+    floor: "Drag a floor from a corner. A short drag grows through the cursor. The top is this level.",
+    wall: "Drag along the grid. The first click stays a corner, and a face sits on the line under the cursor.",
+    door: "Click a wall. A walk opens there, with a header above it.",
+    block: "Drag a block from a corner. A short drag grows through the cursor. BLOCK sets how tall it is.",
+    stair: "Click the start. The gold cross is the grid point. Stairs climb toward AIM, by the rise, onto the next floor.",
+    spawn: "Click the gold post. It lands on that square, clear of walls, and faces AIM.",
+    item: "Click to plant the highlighted item. The key under the list says what each one does.",
+    pad: "Click to plant a gold jump pad on the cross. Leave a walk around it.",
+    light: "Click the cross. The lamp hangs on that square, under the ceiling when there is one.",
+    lava: "Drag a pool from a corner. A short drag grows through the cursor. Leave a hole in the floor, or the pool sits inside it.",
+    flag: "Click the cross for the blue flag, then the red flag. Put both on a floor.",
+    erase: "Click a piece or its name to remove it. A roof gives way to the piece under the cursor.",
   };
   const MAT_COLOR = {
     concrete: "#c8c2b8",
@@ -50,6 +52,8 @@ window.RA = window.RA || {};
     sludge: "SLUDGE", rail: "RAIL", nova: "NOVA",
   };
   const AIM_DIR = { n: "-z", s: "+z", e: "+x", w: "-x" };
+  // Same yaw as lookDir: 0 faces -Z. East is -PI/2, south is PI, west is PI/2.
+  const AIM_YAW = { n: 0, e: -Math.PI / 2, s: Math.PI, w: Math.PI / 2 };
   const GHOST_COLOR = { floor: 0x8fd0ff, wall: 0xffb070, block: 0xd5dbe4, lava: 0xff5510 };
 
   let host = null;
@@ -83,7 +87,21 @@ window.RA = window.RA || {};
   let fallButtons = [];
   let stepRead = {};
 
-  let grid, ghost, selectLines, northPost;
+  let grid, ghost, selectLines, northPost, cursorMark, spawnMark;
+  let cutMode = "up";
+  let cutBtn = null;
+  let topBtn = null;
+  let northEl = null;
+  let topView = true;
+  let gridMajor = null;
+  let ghostEdges = null;
+  let selectEl = null;
+  let shownPreview = null;
+  let hoverPoint = null;
+  let hoverDoor = null;
+  const itemPreviews = {};
+  const cutCam = new THREE.Vector3();
+  let viewWorld = null;
   let raycaster, pointer, plane, hitV;
   let orbit = { yaw: 0.7, pitch: 0.95, dist: 28, tx: 0, ty: 0, tz: 0 };
   let held = {};
@@ -203,7 +221,35 @@ window.RA = window.RA || {};
     auditEl.classList.toggle("ok", !!lastAudit.ok);
     auditEl.textContent = "";
     const lines = lastAudit.ok ? ["Spawns, flags, and items share one route."] : (lastAudit.issues || []);
-    for (let i = 0; i < lines.length; i++) auditEl.appendChild(el("div", "", lines[i]));
+    for (let i = 0; i < lines.length; i++) {
+      const row = el("div", "", lines[i]);
+      const named = /Spawn (\d+)/.exec(lines[i]);
+      if (named) {
+        const index = parseInt(named[1], 10) - 1;
+        row.className = "forge-audit-hit";
+        row.title = "Show spawn " + named[1];
+        row.addEventListener("click", function () { focusSpawn(index); });
+      }
+      auditEl.appendChild(row);
+    }
+  }
+
+  function focusSpawn(index) {
+    const spawn = doc && doc.spawns && doc.spawns[index];
+    if (!spawn) return;
+    setTool("select");
+    selected = { kind: "spawn", index: index };
+    aim = nearestAim(spawn.yaw || 0);
+    markChoice(aimButtons, "aim", aim);
+    topView = true;
+    syncTop();
+    orbit.tx = spawn.x;
+    orbit.ty = spawn.y;
+    orbit.tz = spawn.z;
+    orbit.dist = 14;
+    updateSelectBox();
+    applyOrbit();
+    setStatus("Spawn " + (index + 1) + " is at " + numText(spawn.x) + ", " + numText(spawn.y) + ", " + numText(spawn.z) + ". N, E, S, or W moves it one square.");
   }
 
   function paintRoutes(world, report) {
@@ -218,6 +264,10 @@ window.RA = window.RA || {};
   function listFor(kind) {
     if (!doc) return null;
     if (kind === "box") return doc.boxes;
+    if (kind === "door") {
+      if (!doc.doors) doc.doors = [];
+      return doc.doors;
+    }
     if (kind === "stair") return doc.stairs;
     if (kind === "spawn") return doc.spawns;
     if (kind === "pickup") return doc.pickups;
@@ -226,6 +276,44 @@ window.RA = window.RA || {};
     if (kind === "lava") return doc.lava;
     if (kind === "flag") return doc.flags;
     return null;
+  }
+
+  function itemInfo(name) {
+    const info = RA.FORGE_ITEM_INFO && RA.FORGE_ITEM_INFO[name];
+    return info || { label: ITEM_LABEL[name] || String(name || "").toUpperCase(), note: "" };
+  }
+
+  function itemColor(name) {
+    const glow = RA.pickupDef && RA.pickupDef[name] && RA.pickupDef[name].glow;
+    if (glow == null) return "#9fd7ff";
+    return "#" + (glow >>> 0).toString(16).padStart(6, "0").slice(-6);
+  }
+
+  function keyRow(color, name, note) {
+    const row = el("div", "forge-key");
+    const chip = el("span", "forge-chip");
+    chip.style.background = color;
+    row.appendChild(chip);
+    row.appendChild(el("b", "", name));
+    row.appendChild(el("span", "", note));
+    return row;
+  }
+
+  function pieceNote(hit, obj) {
+    if (!hit || !obj) return HINT.select;
+    if (hit.kind === "pickup") {
+      const info = itemInfo(obj.type);
+      return info.label + ". " + info.note;
+    }
+    if (hit.kind === "spawn") return "Spawn. The pale nose is the way a fighter faces.";
+    if (hit.kind === "pad") return "Jump pad. PAD LAUNCH sets the direction.";
+    if (hit.kind === "light") return "Lamp. The ring is the square it hangs over.";
+    if (hit.kind === "lava") return "Lava. A fighter who touches it falls to the pit.";
+    if (hit.kind === "flag") return hit.index === 0 ? "Blue flag." : "Red flag.";
+    if (hit.kind === "stair") return "Stairs. They climb toward AIM.";
+    if (hit.kind === "door") return "Door. A walk through this wall.";
+    if (hit.kind === "box") return String(obj.mat || "solid").toUpperCase() + " piece.";
+    return HINT.select;
   }
 
   function piece(sel) {
@@ -263,22 +351,93 @@ window.RA = window.RA || {};
   function applyOrbit() {
     if (!host) return;
     const camera = host.camera();
-    const cp = Math.cos(orbit.pitch);
-    const sp = Math.sin(orbit.pitch);
-    camera.position.set(
-      orbit.tx + Math.sin(orbit.yaw) * cp * orbit.dist,
-      orbit.ty + sp * orbit.dist,
-      orbit.tz + Math.cos(orbit.yaw) * cp * orbit.dist
-    );
-    camera.lookAt(orbit.tx, orbit.ty, orbit.tz);
+    if (topView) {
+      // North is -Z. camera.up (0, 0, -1) makes that direction screen up.
+      // Screen right is then world +X. A straight-down lookAt with up +Y is unstable.
+      camera.up.set(0, 0, -1);
+      camera.position.set(orbit.tx, orbit.ty + orbit.dist, orbit.tz);
+      camera.lookAt(orbit.tx, orbit.ty, orbit.tz);
+    } else {
+      camera.up.set(0, 1, 0);
+      const cp = Math.cos(orbit.pitch);
+      const sp = Math.sin(orbit.pitch);
+      camera.position.set(
+        orbit.tx + Math.sin(orbit.yaw) * cp * orbit.dist,
+        orbit.ty + sp * orbit.dist,
+        orbit.tz + Math.cos(orbit.yaw) * cp * orbit.dist
+      );
+      camera.lookAt(orbit.tx, orbit.ty, orbit.tz);
+    }
+    poseGrids();
+    applyCutaway();
+  }
+
+  function syncTop() {
+    if (topBtn) topBtn.classList.toggle("on", topView);
+    if (northEl) northEl.classList.toggle("on", topView);
+  }
+
+  function toggleTop() {
+    topView = !topView;
+    syncTop();
+    applyOrbit();
+    setStatus(topView ? "North is up. The fine grid is one square." : "The orbit view is back.");
+  }
+
+  function cycleCutaway() {
+    cutMode = cutMode === "up" ? "cut" : cutMode === "cut" ? "down" : "up";
+    if (cutBtn) {
+      cutBtn.textContent = cutMode === "up" ? "WALLS UP" : cutMode === "cut" ? "CUTAWAY" : "WALLS DOWN";
+    }
+    applyCutaway();
+    if (cutMode === "up") setStatus("Walls and ceilings are up.");
+    else if (cutMode === "cut") setStatus("The roof is hidden. The walls stay put. WALLS UP brings the roof back.");
+    else setStatus("Walls and roofs are down. WALLS UP puts them back.");
+  }
+
+  function applyCutaway() {
+    if (!viewWorld || !viewWorld.group || !doc || !host) return;
+    host.camera().getWorldPosition(cutCam);
+    const cam = { x: cutCam.x, y: cutCam.y, z: cutCam.z };
+    const target = { x: orbit.tx, y: orbit.ty, z: orbit.tz };
+    const boxes = doc.boxes || [];
+    const hidden = [];
+    for (let i = 0; i < boxes.length; i++) {
+      hidden[i] = !!RA.forgeCutHidden(boxes[i], boxes, cutMode, levelY, cam, target);
+    }
+    const doors = doc.doors || [];
+    const hideDoor = [];
+    for (let i = 0; i < doors.length; i++) {
+      let on = false;
+      let shown = false;
+      for (let b = 0; b < boxes.length; b++) {
+        if (!RA.forgeDoorPierces(doors[i], boxes[b])) continue;
+        on = true;
+        if (!hidden[b]) shown = true;
+      }
+      hideDoor[i] = on && !shown;
+    }
+    const kids = viewWorld.group.children;
+    for (let i = 0; i < kids.length; i++) {
+      const tag = kids[i].userData && kids[i].userData.forge;
+      if (!tag) continue;
+      if (tag.kind === "box") kids[i].visible = !hidden[tag.index];
+      else if (tag.kind === "door") kids[i].visible = !hideDoor[tag.index];
+    }
   }
 
   function showHelpers(on) {
     if (grid) grid.visible = on;
+    if (gridMajor) gridMajor.visible = on;
     if (northPost) northPost.visible = on;
     if (!on) {
-      if (ghost) ghost.visible = false;
+      hideGhost();
+      hideItemPreview();
       if (selectLines) selectLines.visible = false;
+      if (cursorMark) cursorMark.visible = false;
+      if (spawnMark) spawnMark.visible = false;
+      const camera = host && host.camera();
+      if (camera) camera.up.set(0, 1, 0);
     }
   }
 
@@ -294,6 +453,7 @@ window.RA = window.RA || {};
 
   function boundsOf(kind, obj) {
     if (kind === "box") return [obj.x0, obj.y0, obj.z0, obj.x1, obj.y1, obj.z1];
+    if (kind === "door") return [obj.x0, obj.y, obj.z0, obj.x1, obj.y + obj.h, obj.z1];
     if (kind === "lava") return [obj.x0, obj.y - 0.4, obj.z0, obj.x1, obj.y + 0.45, obj.z1];
     if (kind === "stair") return stairBounds(obj);
     if (kind === "flag") return [obj[0] - 0.25, obj[1], obj[2] - 0.25, obj[0] + 0.25, obj[1] + 1.45, obj[2] + 0.25];
@@ -306,6 +466,7 @@ window.RA = window.RA || {};
     const obj = piece(selected);
     if (!obj) {
       selectLines.visible = false;
+      updatePanel();
       return;
     }
     const b = boundsOf(selected.kind, obj);
@@ -319,6 +480,130 @@ window.RA = window.RA || {};
     selectLines.geometry = edges;
     selectLines.position.set((b[0] + b[3]) * 0.5, (b[1] + b[4]) * 0.5, (b[2] + b[5]) * 0.5);
     selectLines.visible = true;
+    updatePanel();
+  }
+
+  function numText(n) {
+    const v = Math.round(Number(n) * 100) / 100;
+    if (Object.is(v, -0)) return "0";
+    return String(v);
+  }
+
+  function boxLabel(obj) {
+    const sx = Math.abs(obj.x1 - obj.x0);
+    const sy = Math.abs(obj.y1 - obj.y0);
+    const sz = Math.abs(obj.z1 - obj.z0);
+    if (sy <= 0.55 && sx >= 1 && sz >= 1) return "FLOOR";
+    const thinX = sx <= 1.05 && sz > sx + 0.25;
+    const thinZ = sz <= 1.05 && sx > sz + 0.25;
+    if ((thinX || thinZ) && sy > 0.55) return "WALL";
+    return "BLOCK";
+  }
+
+  function boxReadout(obj) {
+    const x0 = Math.min(obj.x0, obj.x1), x1 = Math.max(obj.x0, obj.x1);
+    const y0 = Math.min(obj.y0, obj.y1), y1 = Math.max(obj.y0, obj.y1);
+    const z0 = Math.min(obj.z0, obj.z1), z1 = Math.max(obj.z0, obj.z1);
+    return boxLabel(obj) + "\n" +
+      "Corners (" + numText(x0) + ", " + numText(y0) + ", " + numText(z0) + ") and (" +
+      numText(x1) + ", " + numText(y1) + ", " + numText(z1) + ")\n" +
+      numText(x1 - x0) + " × " + numText(y1 - y0) + " × " + numText(z1 - z0);
+  }
+
+  function spawnReadout(obj, index) {
+    return "SPAWN " + (index + 1) + "\n" +
+      "x " + numText(obj.x) + "\n" +
+      "y " + numText(obj.y) + "\n" +
+      "z " + numText(obj.z) + "\n" +
+      "Facing " + nearestAim(obj.yaw || 0).toUpperCase();
+  }
+
+  function pointReadout(title, x, y, z, extra) {
+    let text = title + "\nx " + numText(x) + "\ny " + numText(y) + "\nz " + numText(z);
+    if (extra) text += "\n" + extra;
+    return text;
+  }
+
+  function describePiece(kind, obj, index) {
+    if (!obj) return "";
+    if (kind === "spawn") return spawnReadout(obj, index);
+    if (kind === "box") return boxReadout(obj);
+    if (kind === "pickup") {
+      const info = itemInfo(obj.type);
+      return pointReadout(info.label, obj.x, obj.y, obj.z);
+    }
+    if (kind === "door") {
+      const x0 = Math.min(obj.x0, obj.x1), x1 = Math.max(obj.x0, obj.x1);
+      const z0 = Math.min(obj.z0, obj.z1), z1 = Math.max(obj.z0, obj.z1);
+      return "DOOR\n" +
+        "Corners (" + numText(x0) + ", " + numText(obj.y) + ", " + numText(z0) + ") and (" +
+        numText(x1) + ", " + numText(obj.y + obj.h) + ", " + numText(z1) + ")\n" +
+        numText(x1 - x0) + " × " + numText(obj.h) + " × " + numText(z1 - z0);
+    }
+    if (kind === "lava") return boxReadout({ x0: obj.x0, y0: obj.y - 0.4, z0: obj.z0, x1: obj.x1, y1: obj.y + 0.45, z1: obj.z1 }).replace("BLOCK", "LAVA").replace("FLOOR", "LAVA").replace("WALL", "LAVA");
+    if (kind === "stair") return "STAIRS\n" + boxReadout({ x0: boundsOf("stair", obj)[0], y0: boundsOf("stair", obj)[1], z0: boundsOf("stair", obj)[2], x1: boundsOf("stair", obj)[3], y1: boundsOf("stair", obj)[4], z1: boundsOf("stair", obj)[5] }).split("\n").slice(1).join("\n");
+    if (kind === "flag") return pointReadout(index === 0 ? "BLUE FLAG" : "RED FLAG", obj[0], obj[1], obj[2]);
+    if (kind === "pad") return pointReadout("PAD", obj.x, obj.y, obj.z, "Launch " + String(obj.launch || "up").toUpperCase());
+    if (kind === "light") return pointReadout("LIGHT", obj.x, obj.y, obj.z);
+    return "";
+  }
+
+  function pointCommitText(p) {
+    const x = p.x;
+    const z = p.z;
+    if (tool === "item") return pointReadout(itemInfo(itemType).label, x, levelY + 0.45, z);
+    if (tool === "spawn") {
+      const stand = spawnStand(x, z);
+      return spawnReadout({ x: stand.x, y: levelY, z: stand.z, yaw: aimYaw(aim) }, doc && doc.spawns ? doc.spawns.length : 0);
+    }
+    if (tool === "pad") return pointReadout("PAD", x, levelY + 0.02, z, "Launch " + String(launch || "up").toUpperCase());
+    if (tool === "flag") return pointReadout(flagSlot % 2 === 0 ? "BLUE FLAG" : "RED FLAG", x, levelY, z);
+    if (tool === "light") return pointReadout("LIGHT", x, RA.forgeLampY(doc.boxes, x, z, levelY), z);
+    if (tool === "stair") {
+      const dir = AIM_DIR[aim] || "-z";
+      const corner = stairCorner(x, z, dir);
+      const stair = { x: corner.x, z: corner.z, y0: levelY, y1: levelY + rise, dir: dir, width: 2.2 };
+      return describePiece("stair", stair, 0);
+    }
+    return "";
+  }
+
+  function pendingText() {
+    if (!gesture) {
+      if (tool === "door" && hoverDoor) return describePiece("door", hoverDoor, 0);
+      if (hoverPoint) return pointCommitText(hoverPoint);
+      return "";
+    }
+    if (gesture.kind === "move") {
+      if (!(gesture.dx || gesture.dz)) return "";
+      if (gesture.sel.kind === "door") {
+        return gesture.preview ? describePiece("door", gesture.preview, gesture.sel.index) : "";
+      }
+      return describePiece(gesture.sel.kind, shifted(gesture.orig, gesture.dx || 0, gesture.dz || 0), gesture.sel.index);
+    }
+    if (gesture.kind !== "draw" || !gesture.b) return "";
+    if (tool === "floor" || tool === "wall" || tool === "block" || tool === "lava") {
+      const box = draftBox(gesture.a, gesture.b);
+      if (!box) return "";
+      const text = boxReadout(box);
+      if (tool !== "lava") return text;
+      return text.replace("BLOCK", "LAVA").replace("FLOOR", "LAVA").replace("WALL", "LAVA");
+    }
+    return pointCommitText(gesture.b);
+  }
+
+  function updatePanel() {
+    if (!selectEl) return;
+    const pending = pendingText();
+    if (pending) {
+      const verb = gesture && gesture.kind === "move" ? "Release moves it here." : tool === "door" ? "Click places this." : "Release places this.";
+      selectEl.textContent = pending + "\n" + verb;
+      return;
+    }
+    const obj = piece(selected);
+    selectEl.textContent = obj
+      ? describePiece(selected.kind, obj, selected.index)
+      : "Click a piece, or a spawn named in the route list.";
   }
 
   function showGhost(box, color) {
@@ -329,17 +614,161 @@ window.RA = window.RA || {};
     ghost.position.set((box.x0 + box.x1) * 0.5, (box.y0 + box.y1) * 0.5, (box.z0 + box.z1) * 0.5);
     ghost.material.color.setHex(color);
     ghost.visible = true;
+    if (shownPreview) shownPreview.visible = false;
+    shownPreview = null;
+    if (ghostEdges) {
+      ghostEdges.scale.copy(ghost.scale);
+      ghostEdges.position.copy(ghost.position);
+      ghostEdges.visible = true;
+    }
   }
 
-  function growSpan(a, b, min) {
-    if (b - a >= min) return [a, b];
-    const c = (a + b) * 0.5;
-    return [c - min * 0.5, c + min * 0.5];
+  function hideGhost() {
+    if (ghost) ghost.visible = false;
+    if (ghostEdges) ghostEdges.visible = false;
+  }
+
+  function hideItemPreview() {
+    if (shownPreview) shownPreview.visible = false;
+    shownPreview = null;
+  }
+
+  function pickupPreview(type) {
+    if (!itemPreviews[type]) {
+      const mesh = RA.forgePickupGuide(type);
+      mesh.traverse(function (node) { node.raycast = function () {}; });
+      mesh.visible = false;
+      host.scene().add(mesh);
+      itemPreviews[type] = mesh;
+    }
+    return itemPreviews[type];
+  }
+
+  function showItemAt(type, x, y, z) {
+    hideGhost();
+    const mesh = pickupPreview(type);
+    if (shownPreview && shownPreview !== mesh) shownPreview.visible = false;
+    mesh.position.set(x, y, z);
+    mesh.visible = true;
+    shownPreview = mesh;
+  }
+
+  function showFootprint(kind, obj, color) {
+    const b = boundsOf(kind, obj);
+    showGhost({ x0: b[0], y0: b[1], z0: b[2], x1: b[3], y1: b[4], z1: b[5] }, color || 0xffe08a);
+  }
+
+  function dismissPreview() {
+    hideGhost();
+    hideItemPreview();
+    if (spawnMark) spawnMark.visible = false;
+  }
+
+  // The mesh or footprint placePoint, commitDrag, or applyShift will write.
+  function showCommitAt(p) {
+    if (!p) return;
+    const x = p.x;
+    const z = p.z;
+    if (tool === "item") {
+      showItemAt(itemType, x, levelY + 0.45, z);
+      return;
+    }
+    if (tool === "spawn") {
+      const stand = spawnStand(x, z);
+      hideGhost();
+      hideItemPreview();
+      poseSpawnMark(stand.x, levelY, stand.z, aimYaw(aim));
+      return;
+    }
+    if (tool === "pad") {
+      showGhost({
+        x0: x - 0.7, y0: levelY + 0.02, z0: z - 0.7,
+        x1: x + 0.7, y1: levelY + 0.14, z1: z + 0.7,
+      }, 0xffe08a);
+      return;
+    }
+    if (tool === "flag") {
+      const slot = flagSlot % 2;
+      showFootprint("flag", [x, levelY, z], slot === 0 ? 0x3a7cff : 0xff4d4d);
+      return;
+    }
+    if (tool === "light") {
+      showLightGhost(x, z);
+      return;
+    }
+    if (tool === "stair") {
+      const dir = AIM_DIR[aim] || "-z";
+      const corner = stairCorner(x, z, dir);
+      showFootprint("stair", {
+        x: corner.x, z: corner.z, y0: levelY, y1: levelY + rise, dir: dir, width: 2.2,
+      }, 0xc9b6ff);
+    }
+  }
+
+  function showMovePreview(sel, orig, dx, dz) {
+    if (sel.kind === "door") {
+      const slid = RA.forgeSlideDoor(orig, dx, dz, doc.boxes);
+      if (!slid) {
+        hideGhost();
+        return null;
+      }
+      showFootprint("door", slid, 0x9be7ff);
+      return slid;
+    }
+    const next = shifted(orig, dx, dz);
+    if (sel.kind === "pickup") {
+      showItemAt(next.type, next.x, next.y, next.z);
+      return next;
+    }
+    if (sel.kind === "spawn") {
+      hideGhost();
+      hideItemPreview();
+      poseSpawnMark(next.x, next.y, next.z, next.yaw || 0);
+      return next;
+    }
+    if (sel.kind === "pad") {
+      showGhost({
+        x0: next.x - 0.7, y0: next.y, z0: next.z - 0.7,
+        x1: next.x + 0.7, y1: next.y + 0.12, z1: next.z + 0.7,
+      }, 0xffe08a);
+      return next;
+    }
+    if (sel.kind === "light") {
+      showGhost({
+        x0: next.x - 0.35, y0: next.y - 0.08, z0: next.z - 0.35,
+        x1: next.x + 0.35, y1: next.y + 0.25, z1: next.z + 0.35,
+      }, 0x5ce8ff);
+      return next;
+    }
+    const color = sel.kind === "lava" ? 0xff5510 : sel.kind === "flag" ? (sel.index === 0 ? 0x3a7cff : 0xff4d4d) : 0xffe08a;
+    showFootprint(sel.kind, next, color);
+    return next;
+  }
+
+  // First click stays an edge. A short drag grows through the cursor, never recenters.
+  function dragSpan(a, b, min) {
+    if (b === a) return [a, a + min];
+    const lo = Math.min(a, b);
+    const hi = Math.max(a, b);
+    if (hi - lo >= min) return [lo, hi];
+    if (b > a) return [a, a + min];
+    return [a - min, a];
+  }
+
+  // One grid cell. `line` is a face. The cell sits toward `toward`.
+  function cellFromLine(line, toward) {
+    if (toward >= line) return [line, line + 1];
+    return [line - 1, line];
+  }
+
+  // Wall thickness is the cell on the cursor's grid line, toward the first click.
+  function wallCross(cursorLine, anchorLine) {
+    return cellFromLine(cursorLine, anchorLine === cursorLine ? cursorLine + 1 : anchorLine);
   }
 
   function floorBox(a, b) {
-    const x = growSpan(Math.min(a.x, b.x), Math.max(a.x, b.x), 4);
-    const z = growSpan(Math.min(a.z, b.z), Math.max(a.z, b.z), 4);
+    const x = dragSpan(a.x, b.x, 4);
+    const z = dragSpan(a.z, b.z, 4);
     return { mat: matName, x0: x[0], x1: x[1], z0: z[0], z1: z[1], y0: levelY - 0.4, y1: levelY };
   }
 
@@ -347,30 +776,32 @@ window.RA = window.RA || {};
     const alongX = Math.abs(b.x - a.x) >= Math.abs(b.z - a.z);
     const box = { mat: matName, y0: levelY - 0.02, y1: levelY + wallH };
     if (alongX) {
-      const span = growSpan(Math.min(a.x, b.x), Math.max(a.x, b.x), 4);
+      const span = dragSpan(a.x, b.x, 4);
+      const cross = wallCross(b.z, a.z);
       box.x0 = span[0];
       box.x1 = span[1];
-      box.z0 = a.z - 0.5;
-      box.z1 = a.z + 0.5;
+      box.z0 = cross[0];
+      box.z1 = cross[1];
     } else {
-      const span = growSpan(Math.min(a.z, b.z), Math.max(a.z, b.z), 4);
+      const span = dragSpan(a.z, b.z, 4);
+      const cross = wallCross(b.x, a.x);
       box.z0 = span[0];
       box.z1 = span[1];
-      box.x0 = a.x - 0.5;
-      box.x1 = a.x + 0.5;
+      box.x0 = cross[0];
+      box.x1 = cross[1];
     }
     return box;
   }
 
   function blockBox(a, b) {
-    const x = growSpan(Math.min(a.x, b.x), Math.max(a.x, b.x), 2);
-    const z = growSpan(Math.min(a.z, b.z), Math.max(a.z, b.z), 2);
+    const x = dragSpan(a.x, b.x, 2);
+    const z = dragSpan(a.z, b.z, 2);
     return { mat: matName, x0: x[0], x1: x[1], z0: z[0], z1: z[1], y0: levelY - 0.02, y1: levelY + blockH };
   }
 
   function lavaBox(a, b) {
-    const x = growSpan(Math.min(a.x, b.x), Math.max(a.x, b.x), 3);
-    const z = growSpan(Math.min(a.z, b.z), Math.max(a.z, b.z), 3);
+    const x = dragSpan(a.x, b.x, 3);
+    const z = dragSpan(a.z, b.z, 3);
     return { x0: x[0], x1: x[1], z0: z[0], z1: z[1], y: levelY, y0: levelY - 0.4, y1: levelY + 0.45 };
   }
 
@@ -401,13 +832,15 @@ window.RA = window.RA || {};
     }
     paintRoutes(world, report);
     showAudit(report);
+    viewWorld = world;
     host.replace(world);
     pathCount = world.waypoints.length;
-    if (grid) grid.position.y = levelY + 0.05;
-    if (northPost) northPost.position.set(0, levelY + 1.3, -52);
-    if (ghost) ghost.visible = false;
+    poseGrids();
+    hideGhost();
+    hideItemPreview();
     updateSelectBox();
     updateCounts();
+    applyCutaway();
     if (JSON.stringify(doc.flags || []) !== flagsBefore) persist();
   }
 
@@ -451,9 +884,21 @@ window.RA = window.RA || {};
   }
 
   function setTool(name) {
+    if (name !== tool) {
+      hoverPoint = null;
+      hoverDoor = null;
+      dismissPreview();
+    }
     tool = name;
     toolButtons.forEach(function (b) { b.classList.toggle("on", b.dataset.tool === name); });
-    setStatus(HINT[name] || HINT.look);
+    if (name !== "spawn" && spawnMark) spawnMark.visible = false;
+    if (name === "look" || name === "door") hideCursor();
+    if (name === "look") {
+      setStatus(topView
+        ? "North is up. Drag slides the map. TOP brings the orbit back. Scroll zooms."
+        : "Drag to look around. Scroll zooms. WASD slides the view. TOP puts north up.");
+    } else setStatus(HINT[name] || HINT.look);
+    updatePanel();
   }
 
   function markChoice(list, key, value) {
@@ -471,8 +916,9 @@ window.RA = window.RA || {};
     levelY = clamp(n, -8, 24);
     orbit.ty = levelY;
     refreshSteps();
-    if (grid) grid.position.y = levelY + 0.05;
-    if (northPost) northPost.position.set(0, levelY + 1.3, -52);
+    if (cursorMark && cursorMark.visible) cursorMark.position.y = levelY + 0.08;
+    if (spawnMark && spawnMark.visible) spawnMark.position.y = levelY;
+    applyOrbit();
     setStatus("Working level " + levelY + ". New floors top out here.");
   }
 
@@ -658,26 +1104,137 @@ window.RA = window.RA || {};
     return { x: hitV.x, z: hitV.z };
   }
 
-  function pick(ev) {
+  function collectHits(ev) {
     ndc(ev);
     raycaster.setFromCamera(pointer, host.camera());
     const root = host.worldGroup();
-    if (!root) return null;
-    const hits = raycaster.intersectObjects(root.children, true);
-    for (let i = 0; i < hits.length; i++) {
-      let node = hits[i].object;
+    if (!root) return [];
+    const raw = raycaster.intersectObjects(root.children, true);
+    const hits = [];
+    for (let i = 0; i < raw.length; i++) {
+      if (RA.forgeShown && !RA.forgeShown(raw[i].object)) continue;
+      let node = raw[i].object;
       while (node) {
-        if (node.userData && node.userData.forge) return node.userData.forge;
+        if (node.userData && node.userData.forge) {
+          const tag = node.userData.forge;
+          const p = raw[i].point;
+          hits.push({
+            kind: tag.kind,
+            index: tag.index,
+            dist: raw[i].distance,
+            point: { x: p.x, y: p.y, z: p.z },
+          });
+          break;
+        }
         node = node.parent;
       }
     }
-    return null;
+    return hits;
+  }
+
+  function pick(ev) {
+    const hits = collectHits(ev);
+    return hits.length ? hits[0] : null;
+  }
+
+  function hitIsSlab(h) {
+    return !!(h && h.kind === "box" && doc && RA.forgeBoxSlab(doc.boxes[h.index]));
+  }
+
+  function hitIsLid(h) {
+    return !!(h && h.kind === "box" && doc && RA.forgeIsLid(doc.boxes[h.index], doc.boxes, levelY));
+  }
+
+  // A click that misses the body but passes near it. Walls stay on the ray hit.
+  function nearestMarker(ray) {
+    if (!ray || !doc || !RA.forgeMarkPoint) return null;
+    const kinds = ["pickup", "spawn", "flag", "pad", "light"];
+    const reach2 = 0.95 * 0.95;
+    const origin = ray.origin;
+    const dir = ray.direction;
+    let best = null;
+    let bestD = reach2;
+    for (let k = 0; k < kinds.length; k++) {
+      const kind = kinds[k];
+      const list = listFor(kind) || [];
+      for (let i = 0; i < list.length; i++) {
+        const pt = RA.forgeMarkPoint(kind, list[i]);
+        if (!pt) continue;
+        const ox = pt.x - origin.x;
+        const oy = pt.y - origin.y;
+        const oz = pt.z - origin.z;
+        const t = ox * dir.x + oy * dir.y + oz * dir.z;
+        if (t < 0.15) continue;
+        const px = origin.x + dir.x * t;
+        const py = origin.y + dir.y * t;
+        const pz = origin.z + dir.z * t;
+        const dd = (px - pt.x) * (px - pt.x) + (py - pt.y) * (py - pt.y) + (pz - pt.z) * (pz - pt.z);
+        if (dd > reach2) continue;
+        if (best && (dd > bestD + 1e-6 || (Math.abs(dd - bestD) <= 1e-6 && t >= best.dist))) continue;
+        bestD = dd;
+        best = { kind: kind, index: i, dist: t, point: { x: pt.x, y: pt.y, z: pt.z } };
+      }
+    }
+    return best;
+  }
+
+  function pickReach(ev) {
+    const hits = collectHits(ev);
+    const marker = nearestMarker(raycaster.ray);
+    if (!RA.forgeChoosePick) return hits.length ? hits[0] : null;
+    return RA.forgeChoosePick(hits, marker, hitIsLid, hitIsSlab) || null;
   }
 
   function stairCorner(x, z, dir) {
     const w = 2.2;
     if (dir === "+z" || dir === "-z") return { x: x - w * 0.5, z: z };
     return { x: x, z: z - w * 0.5 };
+  }
+
+  function aimYaw(dir) {
+    return AIM_YAW[dir] != null ? AIM_YAW[dir] : 0;
+  }
+
+  // Feet on the working level. A point on a wall face puts the body inside it.
+  function bodyHits(x, y, z) {
+    const solids = viewWorld && viewWorld.solids;
+    if (!solids) return null;
+    const r = RA.MOVE.RADIUS;
+    const h = RA.MOVE.HEIGHT;
+    for (let i = 0; i < solids.length; i++) {
+      const s = solids[i];
+      if (x + r <= s.min.x || x - r >= s.max.x) continue;
+      if (z + r <= s.min.z || z - r >= s.max.z) continue;
+      if (y + h <= s.min.y || y >= s.max.y) continue;
+      return s;
+    }
+    return null;
+  }
+
+  function spawnStand(x, z) {
+    const y = levelY;
+    const sx = snap(x);
+    const sz = snap(z);
+    if (!bodyHits(sx, y, sz)) return { x: sx, z: sz };
+    let best = null;
+    let bestD = 1e9;
+    let bestRaw = 1e9;
+    for (let dx = -2; dx <= 2; dx++) {
+      for (let dz = -2; dz <= 2; dz++) {
+        const cx = sx + dx;
+        const cz = sz + dz;
+        if (cx < -48 || cx > 48 || cz < -48 || cz > 48) continue;
+        if (bodyHits(cx, y, cz)) continue;
+        const d = dx * dx + dz * dz;
+        const raw = (cx - x) * (cx - x) + (cz - z) * (cz - z);
+        if (d < bestD || (d === bestD && raw < bestRaw)) {
+          bestD = d;
+          bestRaw = raw;
+          best = { x: cx, z: cz };
+        }
+      }
+    }
+    return best || { x: sx, z: sz };
   }
 
   function placePoint(p) {
@@ -694,8 +1251,10 @@ window.RA = window.RA || {};
     }
     if (tool === "spawn") {
       if (!roomFor(doc.spawns, 16, "spawns")) return;
-      const yaw = Math.hypot(x, z) < 1 ? 0 : Math.atan2(x, z);
-      mutate(function () { doc.spawns.push({ x: x, y: levelY, z: z, yaw: yaw }); });
+      const stand = spawnStand(p.x, p.z);
+      const yaw = aimYaw(aim);
+      mutate(function () { doc.spawns.push({ x: stand.x, y: levelY, z: stand.z, yaw: yaw }); });
+      if (stand.x !== x || stand.z !== z) setStatus("That square is inside a wall. The spawn stands on the nearest open one.");
       return;
     }
     if (tool === "item") {
@@ -710,7 +1269,7 @@ window.RA = window.RA || {};
     }
     if (tool === "light") {
       if (!roomFor(doc.lights, 40, "lights")) return;
-      mutate(function () { doc.lights.push({ x: x, y: levelY + Math.max(3, wallH - 0.4), z: z }); });
+      mutate(function () { doc.lights.push({ x: x, y: RA.forgeLampY(doc.boxes, x, z, levelY), z: z }); });
       return;
     }
     if (tool === "flag") {
@@ -766,15 +1325,60 @@ window.RA = window.RA || {};
     return obj;
   }
 
+  function placeDoor(hit) {
+    if (!hit || !hit.point) {
+      setStatus("Click a wall.");
+      return;
+    }
+    if (hit.kind === "door") {
+      setStatus("A door is already there.");
+      return;
+    }
+    if (hit.kind !== "box") {
+      setStatus("Click a wall.");
+      return;
+    }
+    const box = doc.boxes[hit.index];
+    const door = box && RA.forgeDoorOnWall(box, snap(hit.point.x), snap(hit.point.z));
+    if (!door) {
+      setStatus("Click a wall. Floors and thick blocks stay solid.");
+      return;
+    }
+    const doors = listFor("door");
+    for (let i = 0; i < doors.length; i++) {
+      if (RA.forgeDoorsOverlap(doors[i], door)) {
+        setStatus("A door is already there.");
+        return;
+      }
+    }
+    if (!roomFor(doors, 64, "doors")) return;
+    mutate(function () { doors.push(door); });
+    setStatus("Door cut. Walk through the opening.");
+  }
+
+  function doorSame(a, b) {
+    return Math.abs(a.x0 - b.x0) < 1e-6 && Math.abs(a.x1 - b.x1) < 1e-6 &&
+      Math.abs(a.z0 - b.z0) < 1e-6 && Math.abs(a.z1 - b.z1) < 1e-6 &&
+      Math.abs(a.y - b.y) < 1e-6 && Math.abs(a.h - b.h) < 1e-6;
+  }
+
   function eraseHit(hit) {
     if (!hit) {
-      setStatus("Click a floor, wall, item, or marker.");
+      setStatus("Click a floor, wall, door, item, or marker.");
       return;
     }
     const list = listFor(hit.kind);
     if (!list || list[hit.index] == null) return;
     const index = hit.index;
-    mutate(function () { list.splice(index, 1); });
+    const doomed = hit.kind === "box" ? list[index] : null;
+    mutate(function () {
+      if (doomed && doc.doors) {
+        doc.doors = doc.doors.filter(function (d) {
+          return !RA.forgeDoorOwns(d, doomed);
+        });
+      }
+      list.splice(index, 1);
+    });
     selected = null;
   }
 
@@ -793,11 +1397,17 @@ window.RA = window.RA || {};
     }
     if (ev.button !== 0) return;
     if (tool === "erase") {
-      eraseHit(pick(ev));
+      eraseHit(pickReach(ev));
+      return;
+    }
+    if (tool === "door") {
+      hoverDoor = null;
+      dismissPreview();
+      placeDoor(pick(ev));
       return;
     }
     if (tool === "select") {
-      const hit = pick(ev);
+      const hit = pickReach(ev);
       selected = hit;
       updateSelectBox();
       if (!hit) {
@@ -805,8 +1415,14 @@ window.RA = window.RA || {};
         return;
       }
       const obj = piece(hit);
-      const y = hit.kind === "lava" ? obj.y : hit.kind === "flag" ? obj[1] : (obj.y != null ? obj.y : obj.y0);
-      const p = planePoint(ev, y || levelY);
+      if (!obj) return;
+      if (hit.kind === "spawn") {
+        aim = nearestAim(obj.yaw || 0);
+        markChoice(aimButtons, "aim", aim);
+      }
+      setStatus(pieceNote(hit, obj));
+      const y = dragPlane(hit.kind, obj);
+      const p = planePoint(ev, y);
       if (!p) return;
       gesture = {
         kind: "move",
@@ -826,46 +1442,214 @@ window.RA = window.RA || {};
       setStatus("Look down a little, then try again.");
       return;
     }
+    hoverPoint = null;
+    hoverDoor = null;
     const point = { x: snap(p.x), z: snap(p.z) };
     gesture = { kind: "draw", a: point, b: point, x: ev.clientX, y: ev.clientY };
     holdPointer(ev);
   }
 
+  function hideCursor() {
+    if (cursorMark) cursorMark.visible = false;
+    if (spawnMark) spawnMark.visible = false;
+  }
+
+  function poseSpawnMark(x, y, z, yaw) {
+    if (!spawnMark) return;
+    const face = yaw == null ? aimYaw(aim) : yaw;
+    spawnMark.position.set(x, y, z);
+    spawnMark.userData.nose.position.set(-Math.sin(face) * 0.55, 1.15, -Math.cos(face) * 0.55);
+    spawnMark.visible = true;
+  }
+
+  function previewDoor(ev) {
+    hideCursor();
+    const hit = pick(ev);
+    const box = hit && hit.kind === "box" && hit.point ? doc.boxes[hit.index] : null;
+    const door = box && RA.forgeDoorOnWall(box, snap(hit.point.x), snap(hit.point.z));
+    if (!door || !ghost) {
+      hoverDoor = null;
+      hideGhost();
+      return;
+    }
+    hoverDoor = door;
+    showGhost({ x0: door.x0, y0: door.y, z0: door.z0, x1: door.x1, y1: door.y + door.h, z1: door.z1 }, 0x9be7ff);
+  }
+
+  // A light moves on the floor under it. The lamp height stays put.
+  function dragPlane(kind, obj) {
+    if (kind === "light" && obj && doc) return RA.forgeLampFloor(doc.boxes, obj.x, obj.y, obj.z, levelY);
+    return RA.forgeDragY(kind, obj, levelY);
+  }
+
+  function showLightGhost(x, z) {
+    if (!ghost || !doc) return;
+    const y = RA.forgeLampY(doc.boxes, x, z, levelY);
+    showGhost({
+      x0: x - 0.35, y0: y - 0.08, z0: z - 0.35,
+      x1: x + 0.35, y1: y + 0.25, z1: z + 0.35,
+    }, 0x5ce8ff);
+  }
+
+  function showCursor(p, y) {
+    if (!cursorMark) return;
+    if (!p || tool === "look") {
+      hideCursor();
+      return;
+    }
+    const py = y == null ? levelY : y;
+    if (tool === "spawn" || tool === "item" || tool === "pad" || tool === "flag" || tool === "light" || tool === "stair") {
+      cursorMark.visible = false;
+      return;
+    }
+    if (spawnMark && tool !== "select") spawnMark.visible = false;
+    cursorMark.position.set(snap(p.x), py + 0.08, snap(p.z));
+    cursorMark.visible = true;
+  }
+
+  // Offset from the grab square. Zero means the piece is back where it started.
+  // A move that ignores zero used to keep the last square the drag crossed.
+  function noteMove(g, dx, dz) {
+    g.dx = dx;
+    g.dz = dz;
+    if (!dx && !dz) g.preview = null;
+    return !!(dx || dz);
+  }
+
+  function moveCommit(g) {
+    if (!g.moved || !(g.dx || g.dz)) return null;
+    return { dx: g.dx || 0, dz: g.dz || 0 };
+  }
+
+  // Same write as a select-drag release. North is dz -1. East is dx +1.
+  // orig is a clone. Snap is not applied, so a stored half-cell stays a half-cell.
+  function applyShift(sel, orig, dx, dz) {
+    if (!sel || !orig || !(dx || dz)) return false;
+    if (sel.kind === "door") {
+      const next = RA.forgeSlideDoor(orig, dx, dz, doc.boxes);
+      if (!next || doorSame(next, orig)) {
+        if (!next) setStatus("That door has to stay on its wall.");
+        return false;
+      }
+      const doors = listFor("door");
+      for (let i = 0; i < doors.length; i++) {
+        if (i !== sel.index && RA.forgeDoorsOverlap(doors[i], next)) {
+          setStatus("A door is already there.");
+          return false;
+        }
+      }
+      selected = sel;
+      mutate(function () { doors[sel.index] = next; });
+      return true;
+    }
+    const next = shifted(orig, dx, dz);
+    selected = sel;
+    mutate(function () {
+      if (sel.kind === "box" && doc.doors) {
+        doc.doors.forEach(function (d) {
+          if (!RA.forgeDoorOwns(d, orig)) return;
+          d.x0 += dx;
+          d.x1 += dx;
+          d.z0 += dz;
+          d.z1 += dz;
+        });
+      }
+      const list = listFor(sel.kind);
+      list[sel.index] = next;
+    });
+    return true;
+  }
+
+  function nudgeSelected(dx, dz) {
+    const obj = piece(selected);
+    if (!obj) {
+      setStatus("Select a piece first.");
+      return;
+    }
+    const sel = { kind: selected.kind, index: selected.index };
+    const orig = JSON.parse(JSON.stringify(obj));
+    if (!applyShift(sel, orig, dx, dz)) return;
+    const way = dz < 0 ? "north" : dz > 0 ? "south" : dx > 0 ? "east" : "west";
+    setStatus("Moved one square " + way + ".");
+  }
+
   function onPointerMove(ev) {
-    if (!open || !gesture) return;
+    if (!open) return;
+    if (!gesture) {
+      if (tool === "door") {
+        hoverPoint = null;
+        previewDoor(ev);
+        updatePanel();
+        return;
+      }
+      hoverDoor = null;
+      const p = planePoint(ev, levelY);
+      showCursor(p, levelY);
+      const pointTool = tool === "item" || tool === "spawn" || tool === "pad" || tool === "flag" || tool === "light" || tool === "stair";
+      if (pointTool && p) {
+        hoverPoint = { x: snap(p.x), z: snap(p.z) };
+        showCommitAt(hoverPoint);
+      } else {
+        hoverPoint = null;
+        hideGhost();
+        hideItemPreview();
+      }
+      updatePanel();
+      return;
+    }
     if (gesture.kind === "orbit") {
+      hideCursor();
       const dx = ev.clientX - gesture.x;
       const dy = ev.clientY - gesture.y;
       gesture.x = ev.clientX;
       gesture.y = ev.clientY;
-      orbit.yaw -= dx * 0.005;
-      orbit.pitch = clamp(orbit.pitch + dy * 0.005, 0.15, 1.35);
+      if (topView) {
+        // Screen right is +X and screen down is +Z. A drag grabs the map,
+        // so the look target moves opposite the cursor.
+        const canvas = host.canvas();
+        const h = Math.max(1, canvas.clientHeight);
+        const fov = host.camera().fov * Math.PI / 180;
+        const worldPerPx = (2 * orbit.dist * Math.tan(fov / 2)) / h;
+        orbit.tx -= dx * worldPerPx;
+        orbit.tz -= dy * worldPerPx;
+      } else {
+        orbit.yaw -= dx * 0.005;
+        orbit.pitch = clamp(orbit.pitch + dy * 0.005, 0.15, 1.35);
+      }
       applyOrbit();
       return;
     }
     if (gesture.kind === "move") {
       const obj = piece(gesture.sel);
       if (!obj) return;
-      const y = gesture.sel.kind === "lava" ? gesture.orig.y : gesture.sel.kind === "flag" ? gesture.orig[1] : (gesture.orig.y != null ? gesture.orig.y : gesture.orig.y0);
-      const p = planePoint(ev, y || levelY);
+      const y = dragPlane(gesture.sel.kind, gesture.orig);
+      const p = planePoint(ev, y);
       if (!p) return;
+      showCursor(p, y);
       const dx = snap(p.x) - gesture.sx;
       const dz = snap(p.z) - gesture.sz;
-      if (!dx && !dz) return;
+      if (!noteMove(gesture, dx, dz)) {
+        dismissPreview();
+        updatePanel();
+        return;
+      }
       gesture.moved = true;
-      gesture.dx = dx;
-      gesture.dz = dz;
-      const next = shifted(gesture.orig, dx, dz);
-      const b = boundsOf(gesture.sel.kind, next);
-      showGhost({ x0: b[0], y0: b[1], z0: b[2], x1: b[3], y1: b[4], z1: b[5] }, 0xffe08a);
+      const preview = showMovePreview(gesture.sel, gesture.orig, dx, dz);
+      if (gesture.sel.kind === "door") gesture.preview = preview;
+      updatePanel();
       return;
     }
     if (gesture.kind === "draw") {
       const p = planePoint(ev, levelY);
       if (!p) return;
+      showCursor(p, levelY);
       gesture.b = { x: snap(p.x), z: snap(p.z) };
-      const box = draftBox(gesture.a, gesture.b);
-      if (box) showGhost(box, GHOST_COLOR[tool] || 0x8fd0ff);
+      if (tool === "floor" || tool === "wall" || tool === "block" || tool === "lava") {
+        const box = draftBox(gesture.a, gesture.b);
+        if (box) showGhost(box, GHOST_COLOR[tool] || 0x8fd0ff);
+        else hideGhost();
+      } else showCommitAt(gesture.b);
+      updatePanel();
     }
   }
 
@@ -873,24 +1657,27 @@ window.RA = window.RA || {};
     if (!open || !gesture) return;
     const g = gesture;
     gesture = null;
+    hoverPoint = null;
+    hoverDoor = null;
     if (g.kind === "orbit") return;
     if (g.kind === "move") {
-      if (g.moved) {
-        const next = shifted(g.orig, g.dx || 0, g.dz || 0);
-        selected = g.sel;
-        mutate(function () {
-          const list = listFor(g.sel.kind);
-          list[g.sel.index] = next;
-        });
+      const y = dragPlane(g.sel.kind, g.orig);
+      const p = planePoint(ev, y);
+      if (p) noteMove(g, snap(p.x) - g.sx, snap(p.z) - g.sz);
+      const off = moveCommit(g);
+      dismissPreview();
+      if (!off) {
+        updatePanel();
+        return;
       }
+      applyShift(g.sel, g.orig, off.dx, off.dz);
       return;
     }
     if (g.kind !== "draw") return;
-    if (ghost) ghost.visible = false;
+    dismissPreview();
     const pointTool = tool === "stair" || tool === "spawn" || tool === "item" || tool === "pad" || tool === "light" || tool === "flag";
-    const moved = Math.hypot(ev.clientX - g.x, ev.clientY - g.y);
     if (pointTool) {
-      if (moved < 6) placePoint(g.a);
+      placePoint(g.b || g.a);
       return;
     }
     commitDrag(g);
@@ -913,8 +1700,26 @@ window.RA = window.RA || {};
       return;
     }
     const kind = selected.kind;
+    if (kind === "door") {
+      const trial = { x0: obj.x0, x1: obj.x1, z0: obj.z0, z1: obj.z1, y: obj.y + dy, h: obj.h };
+      let on = false;
+      for (let i = 0; i < doc.boxes.length; i++) {
+        if (RA.forgeDoorPierces(trial, doc.boxes[i])) { on = true; break; }
+      }
+      if (!on) {
+        setStatus("That door has to stay on its wall.");
+        return;
+      }
+    }
     mutate(function () {
-      if (kind === "box" || kind === "stair") { obj.y0 += dy; obj.y1 += dy; }
+      if (kind === "box" || kind === "stair") {
+        if (kind === "box" && doc.doors) {
+          const riding = doc.doors.filter(function (d) { return RA.forgeDoorOwns(d, obj); });
+          riding.forEach(function (d) { d.y += dy; });
+        }
+        obj.y0 += dy;
+        obj.y1 += dy;
+      }
       else if (kind === "lava") obj.y += dy;
       else if (kind === "flag") obj[1] += dy;
       else obj.y += dy;
@@ -952,7 +1757,22 @@ window.RA = window.RA || {};
       setStatus("Select a spawn, then turn it.");
       return;
     }
-    mutate(function () { obj.yaw = (obj.yaw || 0) + Math.PI / 2; });
+    const next = (obj.yaw || 0) + Math.PI / 2;
+    aim = nearestAim(next);
+    markChoice(aimButtons, "aim", aim);
+    mutate(function () { obj.yaw = next; });
+  }
+
+  function nearestAim(yaw) {
+    const dirs = ["n", "e", "s", "w"];
+    let best = "n";
+    let bd = 1e9;
+    for (let i = 0; i < dirs.length; i++) {
+      const d = Math.atan2(Math.sin(yaw - AIM_YAW[dirs[i]]), Math.cos(yaw - AIM_YAW[dirs[i]]));
+      const ad = Math.abs(d);
+      if (ad < bd) { bd = ad; best = dirs[i]; }
+    }
+    return best;
   }
 
   function onKeyDown(ev) {
@@ -977,10 +1797,15 @@ window.RA = window.RA || {};
     const toolKey = {
       Digit1: "look", Digit2: "select", Digit3: "floor", Digit4: "wall", Digit5: "block",
       Digit6: "stair", Digit7: "spawn", Digit8: "item", Digit9: "pad", Digit0: "light",
-      KeyL: "lava", KeyG: "flag", KeyX: "erase",
+      KeyO: "door", KeyL: "lava", KeyG: "flag", KeyX: "erase",
     };
     if (toolKey[code]) {
       setTool(toolKey[code]);
+      ev.preventDefault();
+      return;
+    }
+    if (code === "KeyV") {
+      cycleCutaway();
       ev.preventDefault();
       return;
     }
@@ -988,7 +1813,14 @@ window.RA = window.RA || {};
     if (code === "BracketRight") { setLevel(levelY + 1); ev.preventDefault(); return; }
     if (code === "Escape") {
       ev.preventDefault();
-      if (gesture) { gesture = null; if (ghost) ghost.visible = false; return; }
+      if (gesture) {
+        gesture = null;
+        hoverPoint = null;
+        hoverDoor = null;
+        dismissPreview();
+        updatePanel();
+        return;
+      }
       if (selected) { selected = null; updateSelectBox(); return; }
       closeForge();
       return;
@@ -1020,13 +1852,41 @@ window.RA = window.RA || {};
     if (held.s) iz += 1;
     if (held.w) iz -= 1;
     if (ix || iz) {
-      const sin = Math.sin(orbit.yaw);
-      const cos = Math.cos(orbit.yaw);
       const step = 16 * dt * (orbit.dist / 24);
-      orbit.tx += ix * cos * step + iz * sin * step;
-      orbit.tz += -ix * sin * step + iz * cos * step;
+      if (topView) {
+        orbit.tx += ix * step;
+        orbit.tz += iz * step;
+      } else {
+        const sin = Math.sin(orbit.yaw);
+        const cos = Math.cos(orbit.yaw);
+        orbit.tx += ix * cos * step + iz * sin * step;
+        orbit.tz += -ix * sin * step + iz * cos * step;
+      }
     }
     applyOrbit();
+  }
+
+  function makeForgeGrid(divisions, center, line, opacity) {
+    const g = new THREE.GridHelper(96, divisions, center, line);
+    [].concat(g.material).forEach(function (m) {
+      m.transparent = true;
+      m.opacity = opacity;
+      m.depthWrite = false;
+    });
+    g.visible = false;
+    return g;
+  }
+
+  function poseGrids() {
+    const y = levelY;
+    if (grid) grid.position.y = y + 0.04;
+    if (gridMajor) gridMajor.position.y = y + 0.08;
+    if (northPost) northPost.position.set(0, y + 1.3, -52);
+    const over = !!topView;
+    [grid, gridMajor].forEach(function (g) {
+      if (!g) return;
+      [].concat(g.material).forEach(function (m) { m.depthTest = !over; });
+    });
   }
 
   function makeHelpers() {
@@ -1036,13 +1896,10 @@ window.RA = window.RA || {};
     hitV = new THREE.Vector3();
     const scene = host.scene();
 
-    grid = new THREE.GridHelper(96, 96, 0x5ce8ff, 0x23424c);
-    [].concat(grid.material).forEach(function (m) {
-      m.transparent = true;
-      m.opacity = 0.35;
-    });
-    grid.visible = false;
+    grid = makeForgeGrid(96, 0x8fdfff, 0x6a9aaa, 0.72);
+    gridMajor = makeForgeGrid(24, 0xffe7a8, 0xffe7a8, 0.95);
     scene.add(grid);
+    scene.add(gridMajor);
 
     ghost = new THREE.Mesh(
       new THREE.BoxGeometry(1, 1, 1),
@@ -1050,16 +1907,54 @@ window.RA = window.RA || {};
     );
     ghost.visible = false;
     scene.add(ghost);
+    const edgeBox = new THREE.BoxGeometry(1, 1, 1);
+    ghostEdges = new THREE.LineSegments(
+      new THREE.EdgesGeometry(edgeBox),
+      new THREE.LineBasicMaterial({ color: 0xfff6d8, transparent: true, depthTest: false })
+    );
+    edgeBox.dispose();
+    ghostEdges.visible = false;
+    ghostEdges.renderOrder = 5;
+    scene.add(ghostEdges);
 
     const seed = new THREE.BoxGeometry(1, 1, 1);
-    selectLines = new THREE.LineSegments(new THREE.EdgesGeometry(seed), new THREE.LineBasicMaterial({ color: 0x5ce8ff }));
+    selectLines = new THREE.LineSegments(new THREE.EdgesGeometry(seed), new THREE.LineBasicMaterial({ color: 0x5ce8ff, depthTest: false, transparent: true }));
     seed.dispose();
     selectLines.visible = false;
+    selectLines.renderOrder = 6;
     scene.add(selectLines);
 
     northPost = new THREE.Mesh(new THREE.BoxGeometry(0.2, 2.6, 0.2), new THREE.MeshBasicMaterial({ color: 0x5ce8ff }));
     northPost.visible = false;
     scene.add(northPost);
+
+    const markMat = new THREE.MeshBasicMaterial({ color: 0xffe08a, depthTest: false, transparent: true, opacity: 0.95 });
+    cursorMark = new THREE.Group();
+    const armX = new THREE.Mesh(new THREE.BoxGeometry(0.72, 0.04, 0.06), markMat);
+    const armZ = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.04, 0.72), markMat);
+    armX.renderOrder = 4;
+    armZ.renderOrder = 4;
+    cursorMark.add(armX);
+    cursorMark.add(armZ);
+    cursorMark.visible = false;
+    scene.add(cursorMark);
+
+    const postMat = new THREE.MeshBasicMaterial({ color: 0x5ce8ff, transparent: true, opacity: 0.85, depthWrite: false });
+    const noseMat = new THREE.MeshBasicMaterial({ color: 0xfff2c4, depthTest: false });
+    const post = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.12, 1.55, 8), postMat);
+    post.position.y = 0.78;
+    const nose = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.12, 0.42), noseMat);
+    nose.renderOrder = 4;
+    const ring = new THREE.Mesh(new THREE.RingGeometry(0.32, 0.46, 20), noseMat);
+    ring.rotation.x = -Math.PI / 2;
+    ring.position.y = 0.04;
+    spawnMark = new THREE.Group();
+    spawnMark.add(post);
+    spawnMark.add(nose);
+    spawnMark.add(ring);
+    spawnMark.userData.nose = nose;
+    spawnMark.visible = false;
+    scene.add(spawnMark);
   }
 
   function btn(cls, text) {
@@ -1095,6 +1990,14 @@ window.RA = window.RA || {};
     redoB.addEventListener("click", doRedo);
     top.appendChild(undoB);
     top.appendChild(redoB);
+    cutBtn = btn("forge-mini", "WALLS UP");
+    cutBtn.title = "V. Drop the roof so you can see inside. The walls stay.";
+    cutBtn.addEventListener("click", cycleCutaway);
+    top.appendChild(cutBtn);
+    topBtn = btn("forge-mini", "TOP");
+    topBtn.title = "North up. The fine grid is one square. Scroll to read it.";
+    topBtn.addEventListener("click", toggleTop);
+    top.appendChild(topBtn);
     const playB = btn("forge-play", "PLAY THIS MAP");
     playBtn = playB;
     const backB = btn("forge-mini", "LOBBY");
@@ -1150,6 +2053,9 @@ window.RA = window.RA || {};
         markChoice(aimButtons, "aim", aim);
         const obj = piece(selected);
         if (obj && selected.kind === "stair") mutate(function () { obj.dir = AIM_DIR[aim]; });
+        else if (obj && selected.kind === "spawn") mutate(function () { obj.yaw = aimYaw(aim); });
+        else if (spawnMark && spawnMark.visible) poseSpawnMark(spawnMark.position.x, levelY, spawnMark.position.z);
+        updatePanel();
       });
       aimRow.appendChild(b);
       aimButtons.push(b);
@@ -1166,6 +2072,7 @@ window.RA = window.RA || {};
         markChoice(launchButtons, "launch", launch);
         const obj = piece(selected);
         if (obj && selected.kind === "pad") mutate(function () { obj.launch = launch; });
+        updatePanel();
       });
       launchRow.appendChild(b);
       launchButtons.push(b);
@@ -1175,19 +2082,50 @@ window.RA = window.RA || {};
     left.appendChild(el("div", "forge-k", "ITEM"));
     const items = el("div", "forge-items");
     RA.FORGE_ITEMS.forEach(function (name) {
-      const b = btn("", ITEM_LABEL[name]);
+      const info = itemInfo(name);
+      const b = btn("forge-item", "");
+      const chip = el("span", "forge-chip");
+      chip.style.background = itemColor(name);
+      b.appendChild(chip);
+      b.appendChild(document.createTextNode(info.label));
       b.dataset.item = name;
+      b.title = info.note;
       b.addEventListener("click", function () {
         itemType = name;
         markChoice(itemButtons, "item", itemType);
         const obj = piece(selected);
         if (obj && selected.kind === "pickup" && obj.type !== name) mutate(function () { obj.type = name; });
         else setTool("item");
+        if (hoverPoint && tool === "item") showCommitAt(hoverPoint);
+        updatePanel();
+        setStatus(info.label + ". " + info.note);
       });
       items.appendChild(b);
       itemButtons.push(b);
     });
     left.appendChild(items);
+
+    left.appendChild(el("div", "forge-k", "KEY"));
+    const keys = el("div", "forge-keys");
+    RA.FORGE_ITEMS.forEach(function (name) {
+      const info = itemInfo(name);
+      keys.appendChild(keyRow(itemColor(name), info.label, info.note));
+    });
+    left.appendChild(keys);
+    left.appendChild(el("div", "forge-k", "MARKS"));
+    const marks = el("div", "forge-keys");
+    [
+      ["#9be7ff", "DOOR", "A walk cut through a wall."],
+      ["#5ce8ff", "SPAWN", "Cyan post. The nose is the facing."],
+      ["#ffe08a", "PAD", "Gold plate. It throws you the launch way."],
+      ["#5ce8ff", "LIGHT", "A lamp on the cross. The ring is that square."],
+      ["#ff5510", "LAVA", "Orange pool. Touch it and you fall."],
+      ["#3a7cff", "BLUE", "Blue flag pole."],
+      ["#ff4d4d", "RED", "Red flag pole."],
+      ["#8fd8ff", "PATH", "A dot bots can walk through."],
+      ["#ff6a3d", "CUT OFF", "A path with no route to the spawns."],
+    ].forEach(function (row) { marks.appendChild(keyRow(row[0], row[1], row[2])); });
+    left.appendChild(marks);
 
     const right = el("div", "forge-side forge-right");
     right.appendChild(el("div", "forge-k", "MAP NAME"));
@@ -1261,6 +2199,18 @@ window.RA = window.RA || {};
     auditEl = el("div", "forge-audit ok", "");
     right.appendChild(auditEl);
 
+    right.appendChild(el("div", "forge-k", "SELECTED"));
+    selectEl = el("div", "forge-select", "Click a piece, or a spawn named in the route list.");
+    right.appendChild(selectEl);
+    right.appendChild(el("div", "forge-k", "ONE SQUARE"));
+    const nudgeRow = el("div", "forge-row");
+    [["N", 0, -1], ["E", 1, 0], ["S", 0, 1], ["W", -1, 0]].forEach(function (step) {
+      const b = btn("", step[0]);
+      b.title = "Move the selected piece one square " + step[0];
+      b.addEventListener("click", function () { nudgeSelected(step[1], step[2]); });
+      nudgeRow.appendChild(b);
+    });
+    right.appendChild(nudgeRow);
     right.appendChild(el("div", "forge-k", "PIECE"));
     const pieceRow = el("div", "forge-row");
     [["RAISE", function () { shiftSelected(1); }], ["LOWER", function () { shiftSelected(-1); }], ["TALLER", function () { resizeSelected(1); }], ["SHORTER", function () { resizeSelected(-1); }]].forEach(function (pair) {
@@ -1325,7 +2275,10 @@ window.RA = window.RA || {};
     shell.appendChild(left);
     shell.appendChild(right);
     shell.appendChild(bottom);
+    northEl = el("div", "forge-north", "N");
+    shell.appendChild(northEl);
     byId("game-root").appendChild(shell);
+    syncTop();
     setTool("look");
   }
 
@@ -1333,6 +2286,15 @@ window.RA = window.RA || {};
     const canvas = host.canvas();
     canvas.addEventListener("pointerdown", onPointerDown);
     canvas.addEventListener("pointermove", onPointerMove);
+    canvas.addEventListener("pointerleave", function () {
+      if (!gesture || gesture.kind === "orbit") hideCursor();
+      if (!gesture) {
+        hoverPoint = null;
+        hoverDoor = null;
+        dismissPreview();
+        updatePanel();
+      }
+    });
     window.addEventListener("pointerup", onPointerUp);
     canvas.addEventListener("mousedown", blockMouse);
     canvas.addEventListener("mouseup", blockMouse);
@@ -1364,6 +2326,8 @@ window.RA = window.RA || {};
     fillForm();
     frameMap();
     rebuild();
+    syncTop();
+    applyOrbit();
     setTool(tool);
   }
 

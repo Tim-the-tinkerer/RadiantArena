@@ -3,13 +3,13 @@ window.RA = window.RA || {};
 (function (RA) {
   RA.WEAPONS = [
     { id: "gauntlet", name: "IMPACT GAUNTLET", short: "GNT", slot: 1, color: 0xffc14a, ammo: Infinity, maxAmmo: Infinity, startAmmo: Infinity, rate: 0.55, altRate: 0.9, hold: false, hitscan: true, melee: true, damage: 55, altDamage: 80, range: 2.1, knock: 14 },
-    { id: "enforcer", name: "ENFORCER", short: "ENF", slot: 2, color: 0xe8d8a8, ammo: 50, maxAmmo: 150, startAmmo: 50, rate: 0.16, altRate: 0.28, hold: false, hitscan: true, damage: 18, altDamage: 28, range: 80, spread: 0.012 },
-    { id: "shock", name: "SHOCK LANCE", short: "SHK", slot: 3, color: 0xb08cff, ammo: 30, maxAmmo: 80, startAmmo: 30, rate: 0.22, altRate: 0.55, hold: false, hitscan: true, damage: 32, altDamage: 36, range: 90, orbSpeed: 18 },
-    { id: "shard", name: "SHARD CANNON", short: "SHD", slot: 4, color: 0xffaa33, ammo: 20, maxAmmo: 50, startAmmo: 20, rate: 0.85, altRate: 0.9, hold: false, hitscan: true, pellets: 7, damage: 14, spread: 0.12, range: 28, grenadeSpeed: 22 },
-    { id: "rocket", name: "ROCKET POD", short: "RKT", slot: 5, color: 0xff6a3a, ammo: 10, maxAmmo: 30, startAmmo: 10, rate: 0.85, altRate: 0.7, hold: false, projectile: true, damage: 100, radius: 4.2, speed: 28, altSpeed: 16 },
-    { id: "stinger", name: "STINGER", short: "STG", slot: 6, color: 0x7af0ff, ammo: 80, maxAmmo: 220, startAmmo: 80, rate: 0.055, altRate: 0.055, hold: true, spin: 0.45, hitscan: true, damage: 9, range: 55, spread: 0.045 },
-    { id: "sludge", name: "SLUDGE GUN", short: "SLD", slot: 7, color: 0x66ff88, ammo: 25, maxAmmo: 75, startAmmo: 25, rate: 0.18, altRate: 0.7, hold: true, projectile: true, damage: 18, altDamage: 55, speed: 16, sticky: true },
-    { id: "rail", name: "ION RAIL", short: "RAIL", slot: 8, color: 0x4dff9c, ammo: 8, maxAmmo: 20, startAmmo: 8, rate: 1.15, altRate: 0, hold: false, charge: 0.7, hitscan: true, damage: 90, range: 140, zoom: true },
+    { id: "enforcer", name: "ENFORCER", short: "ENF", slot: 2, color: 0xe8d8a8, ammo: 50, maxAmmo: 150, startAmmo: 50, boxAmmo: 40, rate: 0.16, altRate: 0.28, hold: false, hitscan: true, damage: 18, altDamage: 28, range: 80, spread: 0.012 },
+    { id: "shock", name: "SHOCK LANCE", short: "SHK", slot: 3, color: 0xb08cff, ammo: 30, maxAmmo: 80, startAmmo: 30, boxAmmo: 15, rate: 0.22, altRate: 0.55, hold: false, hitscan: true, damage: 32, altDamage: 36, range: 90, orbSpeed: 18 },
+    { id: "shard", name: "SHARD CANNON", short: "SHD", slot: 4, color: 0xffaa33, ammo: 20, maxAmmo: 50, startAmmo: 20, boxAmmo: 8, rate: 0.85, altRate: 0.9, hold: false, hitscan: true, pellets: 7, damage: 14, spread: 0.12, range: 28, grenadeSpeed: 22 },
+    { id: "rocket", name: "ROCKET POD", short: "RKT", slot: 5, color: 0xff6a3a, ammo: 10, maxAmmo: 30, startAmmo: 10, boxAmmo: 5, rate: 0.85, altRate: 0.7, hold: false, projectile: true, damage: 100, radius: 4.2, speed: 28, altSpeed: 16 },
+    { id: "stinger", name: "STINGER", short: "STG", slot: 6, color: 0x7af0ff, ammo: 80, maxAmmo: 220, startAmmo: 80, boxAmmo: 45, rate: 0.055, altRate: 0.055, hold: true, spin: 0.45, hitscan: true, damage: 9, range: 55, spread: 0.045 },
+    { id: "sludge", name: "SLUDGE GUN", short: "SLD", slot: 7, color: 0x66ff88, ammo: 25, maxAmmo: 75, startAmmo: 25, boxAmmo: 12, rate: 0.18, altRate: 0.7, hold: true, projectile: true, damage: 18, altDamage: 55, speed: 16, sticky: true },
+    { id: "rail", name: "ION RAIL", short: "RAIL", slot: 8, color: 0x4dff9c, ammo: 8, maxAmmo: 20, startAmmo: 8, boxAmmo: 4, rate: 1.15, altRate: 0, hold: false, charge: 0.7, hitscan: true, damage: 90, range: 140, zoom: true },
     { id: "nova", name: "NOVA CORE", short: "NVA", slot: 9, color: 0xffe08a, ammo: 1, maxAmmo: 1, startAmmo: 1, rate: 1.6, altRate: 1.6, hold: false, projectile: true, damage: 220, radius: 12, speed: 14 },
   ];
 

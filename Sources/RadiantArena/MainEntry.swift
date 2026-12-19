@@ -174,8 +174,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     @objc private func showAbout(_ sender: Any?) {
         let info = Bundle.main.infoDictionary
-        let version = info?["CFBundleShortVersionString"] as? String ?? "1.3.3"
-        let build = info?["CFBundleVersion"] as? String ?? "21"
+        let version = info?["CFBundleShortVersionString"] as? String ?? "1.3.10"
+        let build = info?["CFBundleVersion"] as? String ?? "28"
         var options: [NSApplication.AboutPanelOptionKey: Any] = [
             .applicationName: "Radiant Arena",
             .version: version,
@@ -184,62 +184,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 string: """
                 A fast arena deathmatch shooter.
 
-                Four maps, bots, and a full weapon rack — WebGL
-                with colored lighting and additive combat FX.
-
-                Esc / P opens the in-game menu.
-                MAIN MENU returns to the lobby. QUIT GAME exits.
-
-                Landing a hit marks the crosshair and prints damage
-                on the target. A living opponent's frag holds their view.
-                A rocket from a dead shooter keeps yours.
-                Rocket splash hits a fighter next to the blast.
-                A wall between you and the blast blocks it.
-
-                The lobby, Foundry, Aether, Warehouse, and Carrier
-                each have their own score.
-
-                Floors and walls stay sharp as you move. The sky is a full dome.
-
-                On Warehouse the belt hits, the gantry load can be shot down,
-                and the hoist knocks the loft lip when it arrives.
-
-                On Aether the side tower doors are a walk in.
-                The gold plates are the jump pads.
-
-                The lobby mutator is Off, Instagib, Rail, or Low G.
-                Instagib is a click-fire rail. Low G lightens the fall.
-
-                Capture the flag sits beside deathmatch.
-                You are blue. Bring the enemy flag home.
-                Bots start from a waypoint they can see,
-                so a wall does not pin them.
-
-                DM-Carrier is a ship. Drop the bay field with F,
-                or shoot the switch. The core burns. Bots use the field
-                and raise it again once the bay is empty, including in capture.
-                The reactor deck is solid. Space is the shuttle bay.
-
-                The Rail, the Mega, and the Nova announce a second
-                before they return.
-
-                MAP FORGE in the lobby builds a map by dragging
-                floors, walls, stairs, and items. No code.
-                Saved maps join the map row. SAVE A COPY keeps a file.
-                A map needs a spawn. One flag is kept.
-
-                A hurt bot leaves a full armor plate.
-                A hoist ride ends with that life.
-                A denied hit does not shove. Your own rocket still jumps.
-                An empty gun falls back to the Gauntlet.
-                The fat sludge glob covers its puddle.
-                FIRST BLOOD is once a match.
-                A self-frag that spends the winning point
-                does not end the match.
-                A Command shortcut releases the key you let go.
-
-                Lava names the pit. A death you charge to yourself
-                costs a frag. Switching away pauses the match.
+                Patch notes are in CHANGELOG.md.
 
                 Original work. Not affiliated with Epic Games.
                 """,
@@ -264,7 +209,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         Look            Mouse
         Jump            Space
         Dodge           Double-tap W A S D
-        Crouch          Control
+        Crouch          Control. Under a low ceiling the crouch stays until there is room to stand
         Fire            Left mouse
         Alt-fire        Right mouse (Ion Rail zoom)
         Weapons         1–9 or mouse wheel
@@ -276,7 +221,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         Resume          Esc, P, Enter, or RESUME MATCH
         Main menu       M, or MAIN MENU on the pause screen
         Quit            QUIT GAME on the pause screen or lobby
-        Map Forge       MAP FORGE in the lobby. Drag pieces. No code.
+        Map Forge       MAP FORGE in the lobby. Grid drag. V drops the roof. O cuts a door. 0 hangs a light on the square.
+        Music           Mute music in the lobby or pause menu. Shots stay.
         """
         alert.alertStyle = .informational
         alert.addButton(withTitle: "OK")

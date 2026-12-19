@@ -49,6 +49,11 @@ struct GameWebView: NSViewRepresentable {
         private var lookQueued = false
         private var controlDown = false
         private var focusObservers: [NSObjectProtocol] = []
+        private var keyPoll: Timer?
+        // hidSystemState stays false for every key when Input Monitoring is off.
+        // Releasing on that lie would cancel a real hold. Trust it only after
+        // a key we just received still reads down.
+        private var hardwareTrusted = false
 
         func attach(_ webView: WKWebView) {
             self.webView = webView
@@ -208,13 +213,58 @@ struct GameWebView: NSViewRepresentable {
                     cursorHidden = true
                 }
                 CGAssociateMouseAndMouseCursorPosition(0)
+                startKeyPoll()
             } else {
+                stopKeyPoll()
                 CGAssociateMouseAndMouseCursorPosition(1)
                 if cursorHidden {
                     NSCursor.unhide()
                     cursorHidden = false
                 }
             }
+        }
+
+        // A dropped keyup leaves WASD true and the marine keeps walking.
+        // Poll the keyboard and release only what is up. A synthetic press
+        // would dodge (220 ms) or jump.
+        private func startKeyPoll() {
+            keyPoll?.invalidate()
+            let timer = Timer(timeInterval: 0.05, repeats: true) { [weak self] _ in
+                self?.pollHeldKeys()
+            }
+            timer.tolerance = 0.02
+            RunLoop.main.add(timer, forMode: .common)
+            keyPoll = timer
+        }
+
+        private func stopKeyPoll() {
+            keyPoll?.invalidate()
+            keyPoll = nil
+        }
+
+        private func keyIsDown(_ codes: CGKeyCode...) -> Bool {
+            for code in codes where CGEventSource.keyState(.hidSystemState, key: code) {
+                return true
+            }
+            return false
+        }
+
+        private func noteHardware(_ down: Bool) {
+            if down { hardwareTrusted = true }
+        }
+
+        private func pollHeldKeys() {
+            guard capturing, hardwareTrusted else { return }
+            var up: [String] = []
+            // Letter and arrow share one name. Release only when both are up.
+            if !keyIsDown(13, 126) { up.append("w") }
+            if !keyIsDown(0, 123) { up.append("a") }
+            if !keyIsDown(1, 125) { up.append("s") }
+            if !keyIsDown(2, 124) { up.append("d") }
+            if !keyIsDown(49) { up.append(" ") }
+            if !keyIsDown(59, 62) { up.append("control") }
+            let list = up.map { Self.quote($0) }.joined(separator: ",")
+            eval("RA.input&&RA.input.releaseUp&&RA.input.releaseUp([\(list)])")
         }
 
         private func handle(_ event: NSEvent) -> NSEvent? {
@@ -239,6 +289,7 @@ struct GameWebView: NSViewRepresentable {
                 if event.isARepeat { return capturing ? nil : event }
                 let down = event.type == .keyDown
                 if capturing {
+                    if down { noteHardware(keyIsDown(for: name)) }
                     eval("RA.input&&RA.input.key(\(Self.quote(name)),\(down))")
                     if name == "escape" && down {
                         setCapture(false)
@@ -252,6 +303,7 @@ struct GameWebView: NSViewRepresentable {
                 if down != controlDown {
                     controlDown = down
                     if capturing {
+                        if down { noteHardware(keyIsDown(59, 62)) }
                         eval("RA.input&&RA.input.key(\"control\",\(down))")
                         return nil
                     }
@@ -320,6 +372,18 @@ struct GameWebView: NSViewRepresentable {
 
         private static func quote(_ s: String) -> String {
             "\"\(s)\""
+        }
+
+        private func keyIsDown(for name: String) -> Bool {
+            switch name {
+            case "w": return keyIsDown(13, 126)
+            case "a": return keyIsDown(0, 123)
+            case "s": return keyIsDown(1, 125)
+            case "d": return keyIsDown(2, 124)
+            case " ": return keyIsDown(49)
+            case "control": return keyIsDown(59, 62)
+            default: return false
+            }
         }
 
         private static func keyName(_ event: NSEvent) -> String? {
