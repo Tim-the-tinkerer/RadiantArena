@@ -7,9 +7,14 @@ and this project aims to follow [Semantic Versioning](https://semver.org/).
 
 ## [1.3.12] - 2026-12-19
 
+### Added
+
+- Your name is in Settings. It shows on the scoreboard and in the kill feed. Leave it blank and it stays YOU. The name is kept
+
 ### Fixed
 
 - In the top view, a click takes the piece on the working level when another piece sits on that square
+- A light counts as the floor it hangs over, so a click on it in the top view takes the light
 
 ## [1.3.11] - 2026-12-19
 

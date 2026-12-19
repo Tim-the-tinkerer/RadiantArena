@@ -1149,7 +1149,7 @@ window.RA = window.RA || {};
     if (!h || !doc || !RA.forgePieceFloor) return null;
     const list = listFor(h.kind);
     if (!list) return null;
-    return RA.forgePieceFloor(h.kind, list[h.index]);
+    return RA.forgePieceFloor(h.kind, list[h.index], doc.boxes);
   }
 
   // A click that misses the body but passes near it. Walls stay on the ray hit.

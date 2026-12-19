@@ -2249,7 +2249,7 @@ window.RA = window.RA || {};
       if (top == null || s.y1 > top) top = s.y1;
     }
     if (top != null) return top;
-    return fallback != null && fallback === fallback ? fallback : 0;
+    return fallback != null && fallback === fallback ? fallback : null;
   };
 
   RA.forgeMarkPoint = function (kind, obj) {
@@ -2321,7 +2321,8 @@ window.RA = window.RA || {};
   };
 
   // The floor a piece was placed on. A pickup and a pad sit just above it.
-  RA.forgePieceFloor = function (kind, obj) {
+  // A lamp uses the floor it hangs over, not the housing.
+  RA.forgePieceFloor = function (kind, obj, boxes) {
     if (!obj || !kind) return null;
     if (kind === "flag") {
       const y = obj[1];
@@ -2336,6 +2337,10 @@ window.RA = window.RA || {};
     if (obj.y == null || obj.y !== obj.y) return null;
     if (kind === "pickup") return obj.y - 0.45;
     if (kind === "pad") return obj.y - 0.02;
+    if (kind === "light") {
+      if (!RA.forgeLampFloor || obj.x == null || obj.z == null) return null;
+      return RA.forgeLampFloor(boxes || [], obj.x, obj.y, obj.z, null);
+    }
     return obj.y;
   };
 

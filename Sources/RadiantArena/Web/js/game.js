@@ -15,7 +15,7 @@ window.RA = window.RA || {};
   let paused = false;
   let keys = {};
   let mouseDown = false, mouse2 = false;
-  let settings = { map: "foundry", bots: 5, skill: "skilled", frags: 20, caps: 5, mode: "dm", random: true, sens: 1, mut: "off", musicMute: false };
+  let settings = { map: "foundry", bots: 5, skill: "skilled", frags: 20, caps: 5, mode: "dm", random: true, sens: 1, mut: "off", musicMute: false, name: "YOU" };
   const LOW_G = 0.45;
   const TEAM_COLOR = [0x3a7cff, 0xe23b3b];
   const SPAWN_GAP = 2;
@@ -347,9 +347,8 @@ window.RA = window.RA || {};
     flag.pos.copy(flag.home);
     flag.returnT = 0;
     if (by) {
-      const who = by.isPlayer ? "YOU" : by.name;
-      announce(who + " RETURNED");
-      feed("<b>" + who + "</b>  returned the flag", !!by.isPlayer);
+      announce(by.name + " RETURNED");
+      feed("<b>" + by.name + "</b>  returned the flag", !!by.isPlayer);
     } else {
       announce("FLAG RETURNED");
       feed("The flag returned", false);
@@ -361,9 +360,8 @@ window.RA = window.RA || {};
     flag.carrier = actor;
     flag.returnT = 0;
     actor.flag = flag;
-    const who = actor.isPlayer ? "YOU" : actor.name;
-    announce(actor.isPlayer ? "YOU HAVE THE FLAG" : who + " HAS THE FLAG");
-    feed("<b>" + who + "</b>  took the flag", !!actor.isPlayer);
+    announce(actor.isPlayer ? "YOU HAVE THE FLAG" : actor.name + " HAS THE FLAG");
+    feed("<b>" + actor.name + "</b>  took the flag", !!actor.isPlayer);
   }
 
   function scoreCap(actor) {
@@ -375,9 +373,8 @@ window.RA = window.RA || {};
     enemy.returnT = 0;
     teamCaps[actor.team]++;
     actor.caps = (actor.caps || 0) + 1;
-    const who = actor.isPlayer ? "YOU" : actor.name;
-    announce(who + " CAPPED");
-    feed("<b>" + who + "</b>  captured the flag", !!actor.isPlayer);
+    announce(actor.name + " CAPPED");
+    feed("<b>" + actor.name + "</b>  captured the flag", !!actor.isPlayer);
     if (teamCaps[actor.team] >= matchLimit) matchOver = true;
   }
 
@@ -479,9 +476,31 @@ window.RA = window.RA || {};
     return !!(el && !el.classList.contains("hidden"));
   }
 
+  // Letters, digits, spaces, and hyphens. A blank name stays YOU.
+  function playerNameFrom(raw) {
+    const clean = String(raw == null ? "" : raw).toUpperCase().replace(/[^A-Z0-9 -]/g, "").replace(/\s+/g, " ").trim().slice(0, 12);
+    return clean || "YOU";
+  }
+
+  function playerNameEdit(raw) {
+    return String(raw == null ? "" : raw).toUpperCase().replace(/[^A-Z0-9 -]/g, "").replace(/^ +/, "").replace(/ +/g, " ").slice(0, 12);
+  }
+
+  function commitPlayerName() {
+    const box = $("player-name");
+    if (!box) return;
+    const name = playerNameFrom(box.value);
+    settings.name = name;
+    if (box.value !== name) box.value = name;
+    try { localStorage.setItem("ra.name", name); } catch (err) {}
+  }
+
   function closeSettings() {
+    commitPlayerName();
     const el = $("settings");
     if (el) el.classList.add("hidden");
+    const box = $("player-name");
+    if (box && document.activeElement === box) box.blur();
   }
 
   function openSettings() {
@@ -522,7 +541,7 @@ window.RA = window.RA || {};
     buildPickups();
     if (settings.mode === "ctf") setupFlags();
 
-    player = RA.makeActor({ name: "YOU", isPlayer: true, color: 0x3a7cff, hidden: true });
+    player = RA.makeActor({ name: settings.name || "YOU", isPlayer: true, color: 0x3a7cff, hidden: true });
     const sided = settings.mode === "ctf" || settings.mode === "tdm";
     if (sided) player.team = 0;
     player.caps = 0;
@@ -2435,6 +2454,24 @@ window.RA = window.RA || {};
       else audio.musicMenu();
     };
     applyMusicMute(readMusicMute(), false);
+    const nameBox = $("player-name");
+    if (nameBox) {
+      let stored = "";
+      try { stored = localStorage.getItem("ra.name") || ""; } catch (err) {}
+      const name = playerNameFrom(stored);
+      settings.name = name;
+      nameBox.value = name;
+      nameBox.addEventListener("input", () => {
+        const next = playerNameEdit(nameBox.value);
+        if (nameBox.value === next) return;
+        const at = nameBox.selectionStart == null ? next.length : nameBox.selectionStart;
+        nameBox.value = next;
+        const pos = Math.max(0, Math.min(at, next.length));
+        nameBox.setSelectionRange(pos, pos);
+      });
+      nameBox.addEventListener("change", commitPlayerName);
+      nameBox.addEventListener("blur", commitPlayerName);
+    }
     $("music-mute").addEventListener("change", () => applyMusicMute($("music-mute").checked, true));
     $("music-mute-pause").addEventListener("change", () => applyMusicMute($("music-mute-pause").checked, true));
     $("btn-start").addEventListener("click", startMatch);
@@ -2467,6 +2504,7 @@ window.RA = window.RA || {};
       }
       if (e.repeat) return;
       const k = codeToKey(e);
+      if (state === "menu" && settingsOpen() && e.target && e.target.id === "player-name" && k !== "enter" && k !== "escape") return;
       if (state === "menu" && settingsOpen() && (k === "enter" || k === "escape")) {
         closeSettings();
         e.preventDefault();
