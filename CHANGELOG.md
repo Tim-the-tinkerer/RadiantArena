@@ -15,6 +15,8 @@ and this project aims to follow [Semantic Versioning](https://semver.org/).
 
 - In the top view, a click takes the piece on the working level when another piece sits on that square
 - A light counts as the floor it hangs over, so a click on it in the top view takes the light
+- When two bots meet, they stand and shoot once they are in range
+- When a living opponent frags you, the view holds on their eyes, aimed at where you fell, until you respawn
 
 ## [1.3.11] - 2026-12-19
 

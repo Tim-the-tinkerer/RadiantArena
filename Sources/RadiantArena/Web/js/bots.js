@@ -485,6 +485,33 @@ window.RA = window.RA || {};
     return false;
   }
 
+  // Chasing a point beside another bot makes the pair orbit for a whole strafe.
+  // Close to a range, take one short step, then stand.
+  function duelWish(weapon, stepT, sign, dx, dz, horiz) {
+    const stand = weapon === "gauntlet" ? 1.55 : 3.4;
+    const nx = dx / horiz, nz = dz / horiz;
+    const gap = horiz - stand;
+    let wx = 0, wz = 0;
+    if (gap > 0.45) { wx = nx; wz = nz; }
+    else if (gap < -0.3) { wx = -nx; wz = -nz; }
+    if (stepT > 0 && gap > -0.8 && gap < 0.8) {
+      wx += -nz * sign * 0.55;
+      wz += nx * sign * 0.55;
+    }
+    return { x: wx, z: wz, hold: wx * wx + wz * wz <= 0.04 };
+  }
+
+  function duelMove(bot, dx, dz, horiz) {
+    const wish = duelWish(bot.weapon, bot.stepT || 0, bot.strafeSign, dx, dz, horiz);
+    if (!wish.hold) {
+      bot.wish.set(wish.x, 0, wish.z);
+      bot.speedMul *= 0.55;
+    } else if (bot.onGround) {
+      bot.vel.x = 0;
+      bot.vel.z = 0;
+    }
+  }
+
   function deflectPads(bot, world) {
     if (!world.pads) return;
     if (bleedPad(bot, world)) return;
@@ -711,9 +738,11 @@ window.RA = window.RA || {};
     const seen = !!(target && RA.canSee(bot, target, world));
     if (seen) {
       bot.strafeT = (bot.strafeT || 0) - dt;
+      if (bot.stepT > 0) bot.stepT -= dt;
       if (bot.strafeT <= 0) {
         bot.strafeSign *= -1;
         bot.strafeT = 2.2 + Math.random() * 1.6;
+        if (target && !target.isPlayer) bot.stepT = 0.4;
       }
     }
 
@@ -728,12 +757,6 @@ window.RA = window.RA || {};
       if (Math.abs(dy) < 1.6 && horiz < 26 && horiz > 0.4 &&
           lineWalkable(world, bot.pos.x, bot.pos.y, bot.pos.z, target.pos.x, target.pos.y, target.pos.z)) {
         direct = true;
-        // right of travel: forward (0,0,-1) -> (1,0,0)
-        const rx = -dz / horiz, rz = dx / horiz;
-        const side = bot.strafeSign * 0.5;
-        const ax = target.pos.x + rx * side - bot.pos.x;
-        const az = target.pos.z + rz * side - bot.pos.z;
-        const ah = Math.hypot(ax, az);
         if (horiz < 8) {
           const cap = horiz < 3.6 ? 4.2 : 7.2;
           const sp = Math.hypot(bot.vel.x, bot.vel.z);
@@ -742,9 +765,19 @@ window.RA = window.RA || {};
             bot.vel.z *= cap / sp;
           }
         }
-        if (ah > 0.6) {
-          bot.wish.set(ax, 0, az);
-          bot.speedMul *= horiz < 3.6 ? 0.4 : horiz < 7 ? 0.7 : 0.86;
+        if (!target.isPlayer && horiz < 5.5) {
+          duelMove(bot, dx, dz, horiz);
+        } else {
+          // right of travel: forward (0,0,-1) -> (1,0,0)
+          const rx = -dz / horiz, rz = dx / horiz;
+          const side = bot.strafeSign * 0.5;
+          const ax = target.pos.x + rx * side - bot.pos.x;
+          const az = target.pos.z + rz * side - bot.pos.z;
+          const ah = Math.hypot(ax, az);
+          if (ah > 0.6) {
+            bot.wish.set(ax, 0, az);
+            bot.speedMul *= horiz < 3.6 ? 0.4 : horiz < 7 ? 0.7 : 0.86;
+          }
         }
       }
     }

@@ -36,7 +36,6 @@ window.RA = window.RA || {};
   const deathEye = new THREE.Vector3();
   const deathHeld = { x: 0, y: 0, z: 0, yaw: 0, pitch: 0 };
   let deathKiller = null;
-  let deathFollow = false;
   let previewBuilt = false;
   let nativeCapture = false;
 
@@ -1369,24 +1368,27 @@ window.RA = window.RA || {};
     return atk && atk !== self ? atk : null;
   }
 
-  // Follow while the killer is alive. A death latches the last living sample
-  // so their respawn does not move this card.
-  function advanceKillerView(follow, actor, eye, held) {
-    if (!(follow && actor && !actor.dead)) return false;
+  // Same yaw as the play camera: yaw 0 looks down -Z. Pitch stays off the
+  // straight up/down pole so the view cannot tumble.
+  function aimYawPitch(dx, dy, dz, fallbackYaw) {
+    const horiz = Math.hypot(dx, dz);
+    const pitch = Math.max(-1.15, Math.min(1.15, Math.atan2(dy, Math.max(horiz, 1e-4))));
+    const yaw = horiz > 0.05 ? Math.atan2(-dx, -dz) : fallbackYaw;
+    return { yaw: yaw, pitch: pitch };
+  }
+
+  // One sample from the killer's eyes, aimed at where you fell. Later turns
+  // and steps do not move this card. A dead shooter has no sample.
+  function armKillerView(atk, self, eye, held) {
+    const actor = deathCamActor(atk, self);
+    if (!actor || actor.dead) return null;
     RA.eyePos(actor, eye);
     held.x = eye.x;
     held.y = eye.y;
     held.z = eye.z;
-    held.yaw = actor.yaw;
-    held.pitch = actor.pitch;
-    return true;
-  }
-
-  // A rocket can land after its shooter is already dead. That death has no
-  // living view, and it must not reuse the previous card's sample.
-  function armKillerView(atk, self, eye, held) {
-    const actor = deathCamActor(atk, self);
-    if (!actor || !advanceKillerView(true, actor, eye, held)) return null;
+    const aim = aimYawPitch(self.pos.x - eye.x, self.pos.y + 1.2 - eye.y, self.pos.z - eye.z, actor.yaw);
+    held.yaw = aim.yaw;
+    held.pitch = aim.pitch;
     return actor;
   }
 
@@ -1406,7 +1408,6 @@ window.RA = window.RA || {};
     $("death-card").style.opacity = "0";
     $("death-bar").firstElementChild.style.transform = "scaleX(1)";
     deathKiller = armKillerView(atk, player, deathEye, deathHeld);
-    deathFollow = !!deathKiller;
     if (deathKiller) {
       if (deathKiller.marine) deathKiller.marine.root.visible = false;
       $("death-card").classList.add("killcam");
@@ -1422,7 +1423,6 @@ window.RA = window.RA || {};
   function closeDeath() {
     if (deathKiller && deathKiller.marine && !deathKiller.dead) deathKiller.marine.root.visible = true;
     deathKiller = null;
-    deathFollow = false;
     playerDown = 0;
     $("death-card").classList.remove("killcam");
     $("death-card").classList.add("hidden");
@@ -2090,8 +2090,7 @@ window.RA = window.RA || {};
     camera.updateProjectionMatrix();
     const killCam = !!(player.dead && deathKiller);
     if (killCam) {
-      deathFollow = advanceKillerView(deathFollow, deathKiller, deathEye, deathHeld);
-      if (deathFollow && deathKiller.marine) deathKiller.marine.root.visible = false;
+      if (deathKiller.marine) deathKiller.marine.root.visible = false;
       camera.position.set(deathHeld.x, deathHeld.y, deathHeld.z);
       camera.rotation.set(deathHeld.pitch, deathHeld.yaw, 0, "YXZ");
     } else {

@@ -94,12 +94,12 @@ Health, armor, ammo, and the Nova Core respawn on a timer. An ammo box fills the
 - WebGL arena renderer in a WKWebView macOS app, retina resolution capped at 2, Lambert lighting, fog. Floors, walls, and the sky stay stable as the camera moves
 - Separate first-person gun pass (no wall clipping)
 - Native mouse/keyboard capture in the Mac app. A move key the keyboard has released does not keep you walking
-- Four maps with waypoint bot navigation. Bots climb stairs, ride the warehouse hoist, take the Aether center pad, and use the carrier bay field, then close in a straight line during a fight. A miss off that pad, or a fall off the hoist, sends the bot back to a route. In capture a route starts from a waypoint on the bot's own floor that it can see, so a wall does not pin it. They miss some shots, and they keep a gun until the range has clearly changed. A hurt bot leaves a full armor plate, and a hoist ride ends with that life
+- Four maps with waypoint bot navigation. Bots climb stairs, ride the warehouse hoist, take the Aether center pad, and use the carrier bay field, then close in a straight line during a fight and stand once they are in range. A miss off that pad, or a fall off the hoist, sends the bot back to a route. In capture a route starts from a waypoint on the bot's own floor that it can see, so a wall does not pin it. They miss some shots, and they keep a gun until the range has clearly changed. A hurt bot leaves a full armor plate, and a hoist ride ends with that life
 - Nine weapons with distinct viewmodels, world models, and projectile meshes
 - Armored fighters with a knee-bend walk
 - Muzzle flashes, beams, trails, explosion rings, debris, sparks, screen shake. A large explosion keeps its ring on screen. A hitscan streak follows the shot, including straight up and straight down
 - Hit confirms both ways: incoming direction and damage, outgoing crosshair mark and floating numbers
-- Short death pause on a living killer's view, with their name and weapon, then respawn. The gun that was in hand drops, with the rounds left in it, and fades after 25 seconds. A rocket from a dead shooter, a pit, a fall, or the arena keeps your own view. A death you charge to yourself costs a frag
+- Short death pause on a living killer's view, held on where you fell, with their name and weapon, then respawn. The gun that was in hand drops, with the rounds left in it, and fades after 25 seconds. A rocket from a dead shooter, a pit, a fall, or the arena keeps your own view. A death you charge to yourself costs a frag
 - The Rail, the Mega, and the Nova light up a second before they return
 - Leaving the app pauses the match and releases the mouse
 - Layered procedural SFX, plus a lobby score and a unique score for each map
