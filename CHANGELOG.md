@@ -5,6 +5,48 @@ All notable changes to **Radiant Arena** are documented here.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project aims to follow [Semantic Versioning](https://semver.org/).
 
+## [1.3.16] - 2026-12-24
+
+### Added
+
+- The sun casts a soft shadow. Walls, ceilings, and the other fighters throw it
+- Corners and the foot of a wall sit in shade. A hanging lamp leaves a bright pool
+- Under a roof the shadow stays light enough to fight in. Carrier's decks stay lit
+- Aether's sky has drifting clouds. Their shadows cross the courts, and dust rides the wind. A map built with the Aether sky gets the same weather
+
+### Fixed
+
+- The arenas draw. Floors and walls had gone blank
+- The upper bridge on Aether stays as bright as the courts
+- Each stair flight inside an Aether tower has a warm light, so the steps stay readable
+
+## [1.3.15] - 2026-12-23
+
+### Changed
+
+- Kael, Nyx, Rourke, Sable, and Juno are people. Vex and Helix are armored machines. In a team match the jacket takes the team color
+- Each one holds the gun in front and aims it the way they face. A walk shifts weight, bends the knee, and swings the free arm
+
+## [1.3.14] - 2026-12-20
+
+### Fixed
+
+- A gantry load you shoot down lands on the floor where that gantry stands. The warehouse load still lands on the ground
+- A bay field switch stands outside the vent, so you can use it without standing in the bay. A bot can reach it from there
+- Holding W and Up, or any move key and its arrow, and letting go of one, keeps you moving until both are up
+- An east or west hoist knocks you once you leave the deck. A rider still on the deck stays on it. The warehouse hoist is unchanged
+- Erasing a piece in Map Forge clears the selection. The next piece is not left selected
+- A closed bay field leaves a flag and a dropped gun where they fell. An open field takes them in the bay and through the door. On Carrier, a flag past the hull still goes home
+- The arena turns with the gun
+
+## [1.3.13] - 2026-12-20
+
+### Added
+
+- Map Forge MACHINE places a crate, a belt, a gantry, a hoist, a core, or a bay field. AIM is the way a belt runs, the way a gantry sled runs, the way a hoist knocks, and the way a field blows. The hoist deck stays square to the grid
+- A belt is a roller lane, and the crate on it shoves and hits. A crate stops a walk. Shoot the gantry load and it drops. The hoist rides up and knocks anyone on the lip. Standing in a core burns, and falling through it kills. Stand at a field switch and press F, or shoot the switch. Bots ride a hoist you place, and they use a bay field you place
+- Glass, cyan, orange, and gold do not hold a fighter. Wood does
+
 ## [1.3.12] - 2026-12-19
 
 ### Added

@@ -1,6 +1,13 @@
 window.RA = window.RA || {};
 
 (function (RA) {
+  function addSky(world, kind) {
+    const sky = RA.makeSky(kind);
+    world.group.add(sky);
+    if (kind === "aether" && RA.makeWeather) world.group.add(RA.makeWeather());
+    return sky;
+  }
+
   function addBox(world, mat, x0, y0, z0, x1, y1, z1, opts) {
     opts = opts || {};
     if (x1 < x0) { const t = x0; x0 = x1; x1 = t; }
@@ -11,8 +18,9 @@ window.RA = window.RA || {};
     const geo = RA.tiledBox(sx, sy, sz, opts.tile || 3);
     const mesh = new THREE.Mesh(geo, mat);
     mesh.position.set((x0 + x1) * 0.5, (y0 + y1) * 0.5, (z0 + z1) * 0.5);
-    mesh.castShadow = false;
-    mesh.receiveShadow = false;
+    const dress = mat && (mat.transparent || mat.isShaderMaterial || mat.isMeshBasicMaterial);
+    mesh.castShadow = !dress;
+    mesh.receiveShadow = !dress;
     mesh.matrixAutoUpdate = false;
     mesh.updateMatrix();
     world.group.add(mesh);
@@ -86,6 +94,7 @@ window.RA = window.RA || {};
   function lamp(world, x, y, z, mats) {
     addBox(world, mats.black, x - 0.35, y, z - 0.35, x + 0.35, y + 0.25, z + 0.35, { solid: false });
     addBox(world, mats.emissiveCyan, x - 0.22, y - 0.08, z - 0.22, x + 0.22, y, z + 0.22, { solid: false });
+    world.lights.push({ x: x, y: y - 0.04, z: z, radius: 10 });
   }
 
   function strip(world, mat, x0, y0, z0, x1, y1, z1) {
@@ -148,7 +157,16 @@ window.RA = window.RA || {};
     carrier: { sky: "carrier", fog: 0x070b12, density: 0.0042, hemiSky: 0x24344c, hemiGround: 0x0c1016, dir: 0xd5e2f2, dirPos: [10, 22, 16], killY: -12 },
   };
 
-  RA.FORGE_MATS = ["concrete", "steel", "darkSteel", "rust", "hazard", "grate", "stone", "tealMetal", "trim", "black"];
+  RA.FORGE_MATS = ["concrete", "steel", "darkSteel", "rust", "hazard", "grate", "stone", "tealMetal", "trim", "black", "wood", "glass", "cyan", "orange", "gold"];
+  RA.FORGE_DRESS = { glass: true, cyan: true, orange: true, gold: true };
+  RA.FORGE_PROPS = [
+    { id: "crate", label: "CRATE", note: "A wood box. It stops a walk." },
+    { id: "belt", label: "BELT", note: "A roller lane. The crate runs along AIM. It shoves and hits." },
+    { id: "gantry", label: "GANTRY", note: "A sled along AIM. Shoot the load and it drops." },
+    { id: "hoist", label: "HOIST", note: "A deck that rides up. AIM is the knock. The deck stays square to the grid." },
+    { id: "core", label: "CORE", note: "Standing in it burns. Falling through it kills." },
+    { id: "field", label: "FIELD", note: "A bay door. AIM is the blow. F at the switch, or shoot it." },
+  ];
   RA.FORGE_ITEMS = ["health", "vial", "mega", "armor", "ammo", "shock", "shard", "rocket", "stinger", "sludge", "rail", "nova"];
   RA.FORGE_ITEM_INFO = {
     health: { label: "HEALTH", note: "25 health, up to 100" },
@@ -176,7 +194,7 @@ window.RA = window.RA || {};
       dirPos: [6, 9.5, 4],
       killY: -8,
     });
-    world.group.add(RA.makeSky("foundry"));
+    addSky(world, "foundry");
 
     const X = 22, Z = 16, C = 12.4;
     const px = 6.6, pz = 5.2;
@@ -471,7 +489,7 @@ window.RA = window.RA || {};
       dirPos: [18, 22, 12],
       killY: -18,
     });
-    world.group.add(RA.makeSky("aether"));
+    addSky(world, "aether");
 
     addBox(world, mats.stone, -10, -1, -8, 10, 0, 8, { tile: 4 });
     // Side courts stop where the center court and the tower floors already
@@ -533,6 +551,18 @@ window.RA = window.RA || {};
     const sun = new THREE.PointLight(0xffaa66, 2.2, 36, 2);
     sun.position.set(20, 14, 16);
     world.group.add(sun);
+
+    // The shell blocks the sun, so each stair flight gets a short warm fill.
+    // raLive keeps it out of the light map. The map would bake it and the
+    // live light would add it again.
+    [-18, 18].forEach(function (x) {
+      [[3.0, -1.5], [9.0, 1.5]].forEach(function (p) {
+        const fill = new THREE.PointLight(0xffd2ae, 6.5, 10, 2);
+        fill.position.set(x, p[0], p[1]);
+        fill.userData.raLive = 1;
+        world.group.add(fill);
+      });
+    });
 
     for (let i = 0; i < 7; i++) {
       const rock = new THREE.Mesh(RA.tiledBox(1.4 + i * 0.15, 0.7, 1.1, 1.5), mats.stone);
@@ -778,8 +808,9 @@ window.RA = window.RA || {};
       }
       if (!s.belt) continue;
       const kick = Math.max(-6, Math.min(6, trackZ || 0));
-      if (kick > 0.4) a.vel.z = Math.max(a.vel.z, kick);
-      else if (kick < -0.4) a.vel.z = Math.min(a.vel.z, kick);
+      const beltAxis = s.belt === "x" ? "x" : "z";
+      if (kick > 0.4) a.vel[beltAxis] = Math.max(a.vel[beltAxis], kick);
+      else if (kick < -0.4) a.vel[beltAxis] = Math.min(a.vel[beltAxis], kick);
       if ((a.beltCd || 0) <= world.time) {
         a.beltCd = world.time + 1.15;
         strike(world, a, 24, null, "belt");
@@ -834,7 +865,7 @@ window.RA = window.RA || {};
   // lands on the floor of the bay, where a body can stand.
   function hitchAt(load, gantry) {
     const g = gantry.group.position;
-    placeLoad(load, g.x, load.hangY, g.z + load.hangOz);
+    placeLoad(load, g.x + (load.hangOx || 0), load.hangY, g.z + (load.hangOz || 0));
   }
 
   function crushLoad(world, load, actors) {
@@ -843,7 +874,8 @@ window.RA = window.RA || {};
     const radius = 2.15;
     for (let i = 0; i < actors.length; i++) {
       const a = actors[i];
-      if (!a || a.dead || a.pos.y > 2.2) continue;
+      const floorY = load.floorY != null ? load.floorY : 0;
+      if (!a || a.dead || a.pos.y > floorY + 2.2) continue;
       const dx = a.pos.x - x;
       const dz = a.pos.z - z;
       const horiz = Math.hypot(dx, dz);
@@ -878,8 +910,10 @@ window.RA = window.RA || {};
     }
     load.fallV = Math.max(-32, load.fallV - 26 * dt);
     let y = load.group.position.y + load.fallV * dt;
-    const landed = y <= load.hy;
-    if (landed) y = load.hy;
+    // Warehouse leaves floorY unset, so the crate still stops on y = 0.
+    const ground = (load.floorY != null ? load.floorY : 0) + load.hy;
+    const landed = y <= ground;
+    if (landed) y = ground;
     placeLoad(load, load.group.position.x, y, load.group.position.z);
     if (landed) {
       load.fallV = 0;
@@ -892,17 +926,25 @@ window.RA = window.RA || {};
 
   // One impulse per rise, as the deck reaches the loft. Riders are still on
   // the hold (z 20.25) when this fires; the exit step starts later.
-  function hoistLip(world, actors, top) {
+  function hoistLip(world, actors, m, top) {
+    const lip = m && m.lip;
+    if (!lip) return;
     for (let i = 0; i < actors.length; i++) {
       const a = actors[i];
       if (!a || a.dead) continue;
-      if (a.pos.x < -1.7 || a.pos.x > 1.7) continue;
-      if (a.pos.z < 17.7 || a.pos.z > 19.35) continue;
-      if (a.pos.y < 10.3 || a.pos.y > 11.6) continue;
-      if (a.pos.z > 19.15 && Math.abs(a.pos.y - top) < 0.5) continue;
-      strike(world, a, 44, null, "hoist");
-      a.vel.z = Math.min(a.vel.z, -7.6);
-      if (a.vel.y < 4.4) a.vel.y = 4.4;
+      if (a.pos.x < lip.minX || a.pos.x > lip.maxX) continue;
+      if (a.pos.z < lip.minZ || a.pos.z > lip.maxZ) continue;
+      if (a.pos.y < lip.minY || a.pos.y > lip.maxY) continue;
+      const along = (a.pos.x - lip.cx) * lip.ox + (a.pos.z - lip.cz) * lip.oz;
+      if (along < lip.skipAlong && Math.abs(a.pos.y - top) < 0.5) continue;
+      strike(world, a, lip.dmg, null, "hoist");
+      const kx = lip.ox * lip.kick;
+      const kz = lip.oz * lip.kick;
+      if (kx > 0.4) a.vel.x = Math.max(a.vel.x, kx);
+      else if (kx < -0.4) a.vel.x = Math.min(a.vel.x, kx);
+      if (kz > 0.4) a.vel.z = Math.max(a.vel.z, kz);
+      else if (kz < -0.4) a.vel.z = Math.min(a.vel.z, kz);
+      if (a.vel.y < lip.kickY) a.vel.y = lip.kickY;
     }
   }
 
@@ -930,19 +972,27 @@ window.RA = window.RA || {};
   RA.tickMovers = function (world, dt, actors) {
     if (!world) return;
     world.time = (world.time || 0) + dt;
-    if (world.coreGroup) world.coreGroup.rotation.y = world.time * 0.55;
+    const spins = world.coreGroups && world.coreGroups.length ? world.coreGroups : (world.coreGroup ? [world.coreGroup] : null);
+    if (spins) {
+      for (let s = 0; s < spins.length; s++) spins[s].rotation.y = world.time * 0.55;
+    }
     if (!world.movers || !world.movers.length) return;
     const t = world.time;
     for (let i = 0; i < world.movers.length; i++) {
       const m = world.movers[i];
       const prevTop = m.solid.max.y;
+      const prevX = m.group.position.x;
       const prevZ = m.group.position.z;
       applyPose(m, t);
       if (actors && m.carry) carryPlatform(world, actors, m, prevTop, dt);
       if (actors && m.push) {
         const axis = m.push === true ? null : m.push;
-        const trackZ = m.solid.belt ? (m.group.position.z - prevZ) / Math.max(dt, 1e-4) : 0;
-        shoveSolid(world, actors, m.solid, axis, trackZ);
+        let track = 0;
+        if (m.solid.belt) {
+          const along = m.solid.belt === "x" ? m.group.position.x - prevX : m.group.position.z - prevZ;
+          track = along / Math.max(dt, 1e-4);
+        }
+        shoveSolid(world, actors, m.solid, axis, track);
       }
       // The hoist deck does not push. Its cargo is still a solid, but shoving
       // that box sideways pins a body in the jamb. The gap there is narrower
@@ -950,12 +1000,12 @@ window.RA = window.RA || {};
       if (actors && m.extras && m.push) {
         for (let e = 0; e < m.extras.length; e++) shoveSolid(world, actors, m.extras[e].solid, null, 0);
       }
-      if (m.name === "hoist") {
+      if (m.lip) {
         const top = m.solid.max.y;
-        if (top < 6) m.lipArmed = true;
-        if (actors && m.lipArmed && top > prevTop + 1e-5 && prevTop < 10.55 && top >= 10.55) {
+        if (top < m.lip.armBelow) m.lipArmed = true;
+        if (actors && m.lipArmed && top > prevTop + 1e-5 && prevTop < m.lip.cross && top >= m.lip.cross) {
           m.lipArmed = false;
-          hoistLip(world, actors, top);
+          hoistLip(world, actors, m, top);
         }
       }
       if (m.load) tickLoad(world, m, dt, actors);
@@ -972,7 +1022,7 @@ window.RA = window.RA || {};
       dirPos: [18, 26, 8],
       killY: -20,
     });
-    world.group.add(RA.makeSky("warehouse"));
+    addSky(world, "warehouse");
 
     const wood = new THREE.MeshLambertMaterial({ color: 0x8a5a32 });
     const woodDark = new THREE.MeshLambertMaterial({ color: 0x5c3c22 });
@@ -1210,6 +1260,11 @@ window.RA = window.RA || {};
         group.add(load);
       },
     });
+    hoist.lip = {
+      minX: -1.7, maxX: 1.7, minZ: 17.7, maxZ: 19.35, minY: 10.3, maxY: 11.6,
+      cx: 0, cz: 20.5, ox: 0, oz: -1, skipAlong: 1.35,
+      armBelow: 6, cross: 10.55, kick: 7.6, kickY: 4.4, dmg: 44,
+    };
     const cable = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.035, 1, 6), mats.darkSteel);
     world.group.add(cable);
     hoist.onPose = function (p) {
@@ -1333,7 +1388,7 @@ window.RA = window.RA || {};
       dirPos: [10, 22, 16],
       killY: -12,
     });
-    world.group.add(RA.makeSky("carrier"));
+    addSky(world, "carrier");
 
     const G = 0.02, U = 5.22, DECK = 5.2, CEIL = 10.2;
     const HX0 = -21.6, HX1 = 21.6, HZ0 = -74.4, HZ1 = 74.4;
@@ -1493,6 +1548,7 @@ window.RA = window.RA || {};
     }
     world.group.add(coreGroup);
     world.coreGroup = coreGroup;
+    world.coreGroups = [coreGroup];
     strip(world, mats.hazard, -5.15, 0.02, -66, -4.5, 0.08, -54);
     strip(world, mats.hazard, 4.5, 0.02, -66, 5.15, 0.08, -54);
     strip(world, mats.hazard, -4.5, 0.02, -66, 4.5, 0.08, -65.2);
@@ -1535,7 +1591,8 @@ window.RA = window.RA || {};
 
     addBox(world, mats.darkSteel, -6.3, 0, -15.95, -4.3, 0.82, -15.05, { tile: 1.2 });
     addBox(world, mats.emissiveCyan, -6.05, 0.85, -15.85, -4.55, 1.55, -15.15);
-    world.solids[world.solids.length - 1].fieldSwitch = true;
+    const fieldSwitchSolid = world.solids[world.solids.length - 1];
+    fieldSwitchSolid.fieldSwitch = true;
     strip(world, mats.emissiveOrange, -5.9, 0.32, -15.02, -4.7, 0.7, -14.9);
     world.field = {
       down: false,
@@ -1548,7 +1605,12 @@ window.RA = window.RA || {};
       bay: { min: { x: -30, y: -1.5, z: -21.95 }, max: { x: -8.65, y: 4.7, z: 1.95 } },
       plane: -22.2,
       door: { z0: -16, z1: -2 },
+      cx: -21.875, cz: -9,
+      ox: -1, oz: 0, sx: 0, sz: 1,
+      planeOut: 0.325, doorHalf: 8, spanHalf: 7, blowY: 6,
     };
+    fieldSwitchSolid.fieldSwitch = world.field;
+    world.fields = [world.field];
 
     addBox(world, mats.steel, -21.15, DECK, -32.2, -18.5, 5.9, -30.4, { tile: 1.2 });
     addBox(world, mats.steel, -21.15, DECK, -12.2, -18.5, 5.9, -10.4, { tile: 1.2 });
@@ -1857,8 +1919,62 @@ window.RA = window.RA || {};
     }
   }
 
-  RA.toggleField = function (world) {
-    const f = world && world.field;
+  RA.worldFields = function (world) {
+    if (!world) return [];
+    if (world.fields && world.fields.length) return world.fields;
+    return world.field ? [world.field] : [];
+  };
+
+  RA.fieldOut = function (field, x, z) {
+    if (!field || field.ox == null) return 0;
+    return (x - field.cx) * field.ox + (z - field.cz) * field.oz;
+  };
+
+  RA.fieldSpan = function (field, x, z) {
+    if (!field || field.sx == null) return 0;
+    return (x - field.cx) * field.sx + (z - field.cz) * field.sz;
+  };
+
+  RA.fieldBlown = function (field, x, y, z) {
+    if (!field || field.ox == null) return false;
+    if (y >= field.blowY) return false;
+    if (RA.fieldOut(field, x, z) <= field.planeOut) return false;
+    return Math.abs(RA.fieldSpan(field, x, z)) < field.doorHalf;
+  };
+
+  RA.fieldPast = function (field, x, z) {
+    if (!field || field.ox == null) return false;
+    return RA.fieldOut(field, x, z) > field.planeOut;
+  };
+
+  RA.fieldPush = function (actor, field) {
+    if (!actor || !field || field.ox == null) return;
+    const outVel = actor.vel.x * field.ox + actor.vel.z * field.oz;
+    if (outVel < 26) {
+      const add = 26 - outVel;
+      actor.vel.x += field.ox * add;
+      actor.vel.z += field.oz * add;
+    }
+    const span = RA.fieldSpan(field, actor.pos.x, actor.pos.z);
+    const half = field.spanHalf;
+    let side = 0;
+    if (span < -half) side = 10;
+    else if (span > half) side = -10;
+    if (!side) return;
+    const sideVel = actor.vel.x * field.sx + actor.vel.z * field.sz;
+    if (side > 0 && sideVel < side) {
+      const add = side - sideVel;
+      actor.vel.x += field.sx * add;
+      actor.vel.z += field.sz * add;
+    } else if (side < 0 && sideVel > side) {
+      const add = side - sideVel;
+      actor.vel.x += field.sx * add;
+      actor.vel.z += field.sz * add;
+    }
+  };
+
+  RA.toggleField = function (world, field) {
+    const f = (field && field.solid) ? field : (world && world.field);
     if (!f) return false;
     f.down = !f.down;
     const at = world.solids.indexOf(f.solid);
@@ -1876,6 +1992,9 @@ window.RA = window.RA || {};
   RA.FORGE_MATS.forEach(function (name) { FORGE_MAT[name] = true; });
   const FORGE_ITEM = {};
   RA.FORGE_ITEMS.forEach(function (name) { FORGE_ITEM[name] = true; });
+  const FORGE_PROP = {};
+  RA.FORGE_PROPS.forEach(function (p) { FORGE_PROP[p.id] = true; });
+  const FORGE_AIM = { n: true, e: true, s: true, w: true };
   const FORGE_LAUNCH = { up: [0, 18, 0], n: [0, 10, -16], s: [0, 10, 16], e: [16, 10, 0], w: [-16, 10, 0] };
   const FORGE_DIR = { "+z": true, "-z": true, "+x": true, "-x": true };
 
@@ -2254,6 +2373,11 @@ window.RA = window.RA || {};
 
   RA.forgeMarkPoint = function (kind, obj) {
     if (!obj) return null;
+    if (kind === "prop") {
+      const span = RA.forgePropSpan(obj);
+      if (!span) return null;
+      return { x: (span[0] + span[3]) * 0.5, y: (span[1] + span[4]) * 0.5, z: (span[2] + span[5]) * 0.5 };
+    }
     const lift = FORGE_MARK_LIFT[kind];
     if (lift == null) return null;
     if (kind === "flag") {
@@ -2472,6 +2596,17 @@ window.RA = window.RA || {};
         forgeClamp(forgeNum(p[2], 0), -64, 64),
       ]);
     });
+    const props = [];
+    (raw.props || []).slice(0, 24).forEach(function (p) {
+      if (!p || !FORGE_PROP[p.kind]) return;
+      props.push({
+        kind: p.kind,
+        x: forgeClamp(forgeNum(p.x, 0), -64, 64),
+        y: forgeClamp(forgeNum(p.y, 0), -32, 40),
+        z: forgeClamp(forgeNum(p.z, 0), -64, 64),
+        aim: FORGE_AIM[p.aim] ? p.aim : "n",
+      });
+    });
     const waypoints = [];
     (raw.waypoints || []).slice(0, 200).forEach(function (p) {
       if (!p) return;
@@ -2499,6 +2634,7 @@ window.RA = window.RA || {};
       lava: lava,
       flags: flags,
       waypoints: waypoints,
+      props: props,
     };
   };
 
@@ -2569,6 +2705,7 @@ window.RA = window.RA || {};
       const s = solids[i];
       const sx = s.max.x - s.min.x;
       const sz = s.max.z - s.min.z;
+      if (s.mover) continue;
       if (sx < 2 || sz < 2) continue;
       const top = s.max.y;
       const x0 = s.min.x + 0.8;
@@ -2656,6 +2793,355 @@ window.RA = window.RA || {};
     if (best > 1.1) wp(world, flag[0], flag[1] + 0.05, flag[2]);
   }
 
+  function forgeMat(mats, name) {
+    if (!mats) return null;
+    if (name === "cyan") return mats.emissiveCyan;
+    if (name === "orange") return mats.emissiveOrange;
+    if (name === "gold") return mats.emissiveGold;
+    return mats[name] || mats.concrete;
+  }
+
+  RA.forgeAimAxes = function (aim) {
+    if (aim === "e") return { fx: 1, fz: 0, rx: 0, rz: 1 };
+    if (aim === "s") return { fx: 0, fz: 1, rx: -1, rz: 0 };
+    if (aim === "w") return { fx: -1, fz: 0, rx: 0, rz: -1 };
+    return { fx: 0, fz: -1, rx: 1, rz: 0 };
+  };
+
+  function axisAABB(cx, cz, ax, out0, out1, span0, span1) {
+    let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity;
+    const outs = [out0, out1];
+    const spans = [span0, span1];
+    for (let i = 0; i < outs.length; i++) {
+      for (let j = 0; j < spans.length; j++) {
+        const x = cx + ax.fx * outs[i] + ax.rx * spans[j];
+        const z = cz + ax.fz * outs[i] + ax.rz * spans[j];
+        if (x < x0) x0 = x;
+        if (x > x1) x1 = x;
+        if (z < z0) z0 = z;
+        if (z > z1) z1 = z;
+      }
+    }
+    return { x0: x0, x1: x1, z0: z0, z1: z1 };
+  }
+
+  RA.forgeHoistLip = function (x, y, z, aim) {
+    const ax = RA.forgeAimAxes(aim);
+    const box = axisAABB(x, z, ax, 1.15, 2.8, -1.7, 1.7);
+    return {
+      minX: box.x0, maxX: box.x1, minZ: box.z0, maxZ: box.z1,
+      minY: y + 10.3, maxY: y + 11.6,
+      cx: x, cz: z, ox: ax.fx, oz: ax.fz,
+      // The deck stays square. East and west run along X, where the half is 1.5.
+      skipAlong: Math.abs(ax.fx) > 0.5 ? 1.5 : 1.35,
+      armBelow: y + 6, cross: y + 10.55, kick: 7.6, kickY: 4.4, dmg: 44,
+    };
+  };
+
+  RA.forgePropSpan = function (p) {
+    if (!p) return null;
+    const x = p.x, y = p.y, z = p.z;
+    const ax = RA.forgeAimAxes(p.aim);
+    const kind = p.kind;
+    let box;
+    if (kind === "crate") {
+      const long = p.aim === "e" || p.aim === "w";
+      const hx = long ? 0.65 : 0.8;
+      const hz = long ? 0.8 : 0.65;
+      return [x - hx, y, z - hz, x + hx, y + 1.1, z + hz];
+    }
+    if (kind === "belt") {
+      box = axisAABB(x, z, ax, -16.4, 16.4, -1.5, 1.5);
+      return [box.x0, y, box.z0, box.x1, y + 1.8, box.z1];
+    }
+    if (kind === "gantry") {
+      box = axisAABB(x, z, ax, -6.1, 6.1, -0.9, 3.2);
+      return [box.x0, y, box.z0, box.x1, y + 3.6, box.z1];
+    }
+    if (kind === "hoist") {
+      box = axisAABB(x, z, ax, -1.6, 2.9, -1.7, 1.7);
+      return [box.x0, y, box.z0, box.x1, y + 12.2, box.z1];
+    }
+    if (kind === "core") return [x - 2.3, y, z - 2.3, x + 2.3, y + 5.2, z + 2.3];
+    if (kind === "field") {
+      // The console sits past the bay. The ghost has to cover that pedestal.
+      box = axisAABB(x, z, ax, -17.4, 0.5, -7.2, 7.2);
+      return [box.x0, y, box.z0, box.x1, y + 3.6, box.z1];
+    }
+    return [x - 0.5, y, z - 0.5, x + 0.5, y + 1, z + 0.5];
+  };
+
+  function tagProp(node, index) {
+    forgeTag(node, "prop", index);
+  }
+
+  function placeCrate(world, mats, p, index) {
+    const long = p.aim === "e" || p.aim === "w";
+    const sx = long ? 1.3 : 1.6;
+    const sz = long ? 1.6 : 1.3;
+    const mesh = addBox(world, mats.wood, p.x - sx * 0.5, p.y, p.z - sz * 0.5, p.x + sx * 0.5, p.y + 1.1, p.z + sz * 0.5, { tile: 1.2 });
+    const strap = addBox(world, mats.woodDark, p.x - sx * 0.5 - 0.02, p.y + 0.72, p.z - 0.05, p.x + sx * 0.5 + 0.02, p.y + 0.84, p.z + 0.05, { solid: false });
+    if (mesh) tagProp(mesh, index);
+    if (strap) tagProp(strap, index);
+  }
+
+  function beltBox(world, mat, p, ax, u0, u1, v0, v1, y0, y1, opts) {
+    const box = axisAABB(p.x, p.z, ax, u0, u1, v0, v1);
+    return addBox(world, mat, box.x0, p.y + y0, box.z0, box.x1, p.y + y1, box.z1, opts);
+  }
+
+  function placeBelt(world, mats, p, index) {
+    const ax = RA.forgeAimAxes(p.aim);
+    const travel = 10.5;
+    const rate = 0.45;
+    const alongX = Math.abs(ax.fx) > 0.5;
+    // u is AIM. North maps u onto -Z, so these boxes land on the warehouse lane.
+    const parts = [
+      beltBox(world, mats.darkSteel, p, ax, -14.6, 14.6, -1.5, -1.22, 0, 1.12, { tile: 1 }),
+      beltBox(world, mats.darkSteel, p, ax, -14.6, 14.6, 1.22, 1.5, 0, 1.12, { tile: 1 }),
+      beltBox(world, mats.darkSteel, p, ax, 15.35, 16.4, -1.05, 1.05, 0, 0.72, { tile: 1 }),
+      beltBox(world, mats.emissiveOrange, p, ax, 15.55, 16.15, -0.28, 0.28, 0.72, 0.96, { solid: false }),
+      beltBox(world, mats.hazard, p, ax, 14.25, 14.6, -1.22, 1.22, 0.02, 0.07, { solid: false }),
+      beltBox(world, mats.hazard, p, ax, -14.6, -14.25, -1.22, 1.22, 0.02, 0.07, { solid: false }),
+    ];
+    for (let i = 0; i < parts.length; i++) if (parts[i]) tagProp(parts[i], index);
+    const rollerGeo = new THREE.CylinderGeometry(0.1, 0.1, 1.9, 8);
+    const acrossX = Math.abs(ax.rx) > 0.5;
+    for (let station = -13.5; station <= 13.5; station += 1.6) {
+      const u = -station;
+      const roller = new THREE.Mesh(rollerGeo, mats.steel);
+      if (acrossX) roller.rotation.z = Math.PI / 2;
+      else roller.rotation.x = Math.PI / 2;
+      roller.position.set(p.x + ax.fx * u, p.y + 0.2, p.z + ax.fz * u);
+      world.group.add(roller);
+      tagProp(roller, index);
+    }
+    const belt = makeMover(world, {
+      name: "belt",
+      hx: alongX ? 0.82 : 0.78,
+      hy: 0.65,
+      hz: alongX ? 0.78 : 0.82,
+      push: alongX ? "x" : "z",
+      navSweep: true,
+      period: Math.PI * 2 / rate,
+      pose: function (t) {
+        const s = Math.sin(t * rate) * travel;
+        return { x: p.x + ax.fx * s, y: p.y + 1.07, z: p.z + ax.fz * s };
+      },
+      build: function (group) {
+        group.add(new THREE.Mesh(new THREE.BoxGeometry(alongX ? 1.64 : 1.56, 1.3, alongX ? 1.56 : 1.64), mats.wood));
+        const thick = 0.04;
+        function strap(along0, along1, across0, across1) {
+          const x0 = alongX ? along0 : across0;
+          const x1 = alongX ? along1 : across1;
+          const z0 = alongX ? across0 : along0;
+          const z1 = alongX ? across1 : along1;
+          const band = new THREE.Mesh(new THREE.BoxGeometry(x1 - x0, 0.14, z1 - z0), mats.woodDark);
+          band.position.set((x0 + x1) * 0.5, 0.18, (z0 + z1) * 0.5);
+          group.add(band);
+        }
+        strap(-0.82, 0.82, 0.8, 0.8 + thick);
+        strap(-0.82, 0.82, -0.8 - thick, -0.8);
+        strap(0.84, 0.84 + thick, -0.78, 0.78);
+        strap(-0.84 - thick, -0.84, -0.78, 0.78);
+      },
+    });
+    belt.solid.belt = alongX ? "x" : true;
+    tagProp(belt.group, index);
+  }
+
+  function placeGantry(world, mats, p, index) {
+    const ax = RA.forgeAimAxes(p.aim);
+    const rate = 0.41;
+    const alongX = Math.abs(ax.fx) > 0.5;
+    const gantry = makeMover(world, {
+      name: "gantry",
+      hx: 0.76, hy: 0.68, hz: 0.76,
+      push: alongX ? "x" : "z",
+      navSweep: true,
+      period: Math.PI * 2 / rate,
+      pose: function (t) {
+        const s = Math.sin(t * rate + 1.3) * 5.2;
+        return { x: p.x + ax.fx * s, y: p.y + 0.84, z: p.z + ax.fz * s };
+      },
+      build: function (group) {
+        group.add(new THREE.Mesh(new THREE.BoxGeometry(1.52, 1.36, 1.52), mats.steel));
+        const edge = new THREE.Mesh(new THREE.BoxGeometry(1.44, 0.05, 1.44), mats.emissiveCyan);
+        edge.position.y = 0.725;
+        group.add(edge);
+        const trolley = new THREE.Mesh(new THREE.BoxGeometry(0.7, 0.26, 0.48), mats.emissiveOrange);
+        trolley.position.y = 3.28;
+        group.add(trolley);
+        const left = new THREE.Mesh(new THREE.BoxGeometry(0.06, 2.5, 0.06), mats.darkSteel);
+        left.position.set(-0.42, 1.95, 0);
+        group.add(left);
+        const right = new THREE.Mesh(new THREE.BoxGeometry(0.06, 2.5, 0.06), mats.darkSteel);
+        right.position.set(0.42, 1.95, 0);
+        group.add(right);
+      },
+    });
+    const hitch = {
+      attached: true, fallV: 0, rest: 0, owner: null,
+      hx: 0.55, hy: 0.42, hz: 0.55,
+      hangY: p.y + 3.05,
+      hangOx: ax.rx * 2.4,
+      hangOz: ax.rz * 2.4,
+      floorY: p.y,
+    };
+    const hitchSolid = { min: new THREE.Vector3(), max: new THREE.Vector3(), mover: true, hitch: hitch };
+    hitch.solid = hitchSolid;
+    world.solids.push(hitchSolid);
+    const hitchGroup = new THREE.Group();
+    hitchGroup.name = "hitch";
+    hitchGroup.add(new THREE.Mesh(new THREE.BoxGeometry(1.1, 0.84, 1.1), mats.hazard));
+    const pin = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.2, 0.18), mats.emissiveOrange);
+    pin.position.y = 0.52;
+    hitchGroup.add(pin);
+    world.group.add(hitchGroup);
+    hitch.group = hitchGroup;
+    gantry.load = hitch;
+    hitchAt(hitch, gantry);
+    tagProp(gantry.group, index);
+    tagProp(hitchGroup, index);
+    const beam = axisAABB(p.x, p.z, ax, -5.4, 5.4, -0.16, 0.16);
+    const rail = addBox(world, mats.darkSteel, beam.x0, p.y + 4.42, beam.z0, beam.x1, p.y + 4.7, beam.z1, { solid: false });
+    if (rail) tagProp(rail, index);
+  }
+
+  function placeHoist(world, mats, p, index) {
+    const ax = RA.forgeAimAxes(p.aim);
+    const rate = 0.34;
+    const hoist = makeMover(world, {
+      name: "hoist",
+      hx: 1.5, hy: 0.12, hz: 1.35,
+      carry: true,
+      push: false,
+      period: Math.PI * 2 / rate,
+      pose: function (t) {
+        const top = p.y + 0.3 + 10.7 * (0.5 - 0.5 * Math.cos(t * rate));
+        return { x: p.x, y: top - 0.12, z: p.z };
+      },
+      extras: [{ ox: -0.45, oy: 0.62, oz: 0.2, hx: 0.5, hy: 0.5, hz: 0.5 }],
+      build: function (group) {
+        group.add(new THREE.Mesh(new THREE.BoxGeometry(3.0, 0.24, 2.7), mats.grate));
+        const stripe = new THREE.Mesh(new THREE.BoxGeometry(2.7, 0.05, 0.14), mats.hazard);
+        stripe.position.set(0, 0.165, 1.2);
+        group.add(stripe);
+        const load = new THREE.Mesh(new THREE.BoxGeometry(1.0, 1.0, 1.0), mats.hazard);
+        load.position.set(-0.45, 0.62, 0.2);
+        group.add(load);
+      },
+    });
+    hoist.forge = true;
+    hoist.lip = RA.forgeHoistLip(p.x, p.y, p.z, p.aim);
+    hoist.ride = {
+      floorY: p.y, loftY: p.y + 10, cx: p.x, cz: p.z,
+      ox: ax.fx, oz: ax.fz, rx: ax.rx, rz: ax.rz,
+    };
+    const cable = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.035, 1, 6), mats.darkSteel);
+    world.group.add(cable);
+    const yTop = p.y + 12.55;
+    hoist.onPose = function (pose) {
+      const yBot = pose.y + 1.12;
+      const len = Math.max(0.2, yTop - yBot);
+      cable.scale.y = len;
+      cable.position.set(pose.x - 0.45, (yTop + yBot) * 0.5, pose.z + 0.2);
+    };
+    applyPose(hoist, 0);
+    tagProp(hoist.group, index);
+    tagProp(cable, index);
+  }
+
+  function placeCore(world, mats, p, index) {
+    if (!world.core) world.core = [];
+    world.core.push({
+      min: new THREE.Vector3(p.x - 3.4, p.y - 8, p.z - 4.8),
+      max: new THREE.Vector3(p.x + 3.4, p.y + 3.2, p.z + 4.8),
+      killY: p.y - 1.2,
+    });
+    const group = new THREE.Group();
+    group.position.set(p.x, p.y + 2.4, p.z);
+    group.add(new THREE.Mesh(new THREE.CylinderGeometry(0.55, 0.85, 4.4, 12), mats.emissiveOrange));
+    const ring = new THREE.Mesh(new THREE.TorusGeometry(1.55, 0.07, 6, 18), mats.emissiveGold);
+    ring.rotation.x = Math.PI / 2;
+    ring.position.y = 0.2;
+    group.add(ring);
+    const heart = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.22, 5.4, 8), mats.emissiveGold);
+    heart.position.y = 0.35;
+    group.add(heart);
+    world.group.add(group);
+    if (!world.coreGroups) world.coreGroups = [];
+    world.coreGroups.push(group);
+    if (!world.coreGroup) world.coreGroup = group;
+    tagProp(group, index);
+    const glow = new THREE.PointLight(0xff6a22, 6, 20, 2);
+    glow.position.set(p.x, p.y + 2.4, p.z);
+    world.group.add(glow);
+    const west = strip(world, mats.hazard, p.x - 3.6, p.y + 0.02, p.z - 4.8, p.x - 3.2, p.y + 0.08, p.z + 4.8);
+    const east = strip(world, mats.hazard, p.x + 3.2, p.y + 0.02, p.z - 4.8, p.x + 3.6, p.y + 0.08, p.z + 4.8);
+    if (west) tagProp(west, index);
+    if (east) tagProp(east, index);
+  }
+
+  function placeField(world, mats, p, index) {
+    const ax = RA.forgeAimAxes(p.aim);
+    const door = axisAABB(p.x, p.z, ax, -0.28, 0.27, -7, 7);
+    const fieldMat = new THREE.MeshBasicMaterial({
+      color: 0x5ce8ff, transparent: true, opacity: 0.5, depthWrite: false, side: THREE.DoubleSide,
+    });
+    const mesh = new THREE.Mesh(new THREE.BoxGeometry(
+      Math.max(0.2, door.x1 - door.x0), 3.6, Math.max(0.2, door.z1 - door.z0)
+    ), fieldMat);
+    mesh.position.set((door.x0 + door.x1) * 0.5, p.y + 1.8, (door.z0 + door.z1) * 0.5);
+    world.group.add(mesh);
+    const fieldSolid = {
+      min: new THREE.Vector3(door.x0, p.y, door.z0),
+      max: new THREE.Vector3(door.x1, p.y + 3.6, door.z1),
+    };
+    world.solids.push(fieldSolid);
+    const bayIn = -13.2;
+    const bay = axisAABB(p.x, p.z, ax, bayIn, 8, -13, 13);
+    // The bay reaches bayIn. The carrier console stands 3.4 past that edge,
+    // so the 1.8 m use radius is not inside the vent.
+    const swAlong = bayIn - 3.4;
+    const swx = p.x + ax.fx * swAlong + ax.rx * 3;
+    const swz = p.z + ax.fz * swAlong + ax.rz * 3;
+    const pedestal = addBox(world, mats.darkSteel, swx - 0.7, p.y, swz - 0.45, swx + 0.7, p.y + 0.82, swz + 0.45, { tile: 1.2 });
+    const button = addBox(world, mats.emissiveCyan, swx - 0.55, p.y + 0.85, swz - 0.35, swx + 0.55, p.y + 1.55, swz + 0.35);
+    const field = {
+      down: false,
+      solid: fieldSolid,
+      mesh: mesh,
+      mat: fieldMat,
+      sw: { x: swx, y: p.y + 1.15, z: swz },
+      use: new THREE.Vector3(swx - ax.fx * 1.7, p.y + 0.02, swz - ax.fz * 1.7),
+      bay: {
+        min: { x: bay.x0, y: p.y - 1.5, z: bay.z0 },
+        max: { x: bay.x1, y: p.y + 4.7, z: bay.z1 },
+      },
+      cx: p.x, cz: p.z,
+      ox: ax.fx, oz: ax.fz, sx: ax.rx, sz: ax.rz,
+      planeOut: 0.325, doorHalf: 8, spanHalf: 7, blowY: p.y + 6,
+    };
+    if (button) world.solids[world.solids.length - 1].fieldSwitch = field;
+    if (!world.fields) world.fields = [];
+    world.fields.push(field);
+    if (!world.field) world.field = field;
+    tagProp(mesh, index);
+    if (pedestal) tagProp(pedestal, index);
+    if (button) tagProp(button, index);
+  }
+
+  function placeForgeProp(world, mats, p, index) {
+    if (!p) return;
+    if (p.kind === "crate") placeCrate(world, mats, p, index);
+    else if (p.kind === "belt") placeBelt(world, mats, p, index);
+    else if (p.kind === "gantry") placeGantry(world, mats, p, index);
+    else if (p.kind === "hoist") placeHoist(world, mats, p, index);
+    else if (p.kind === "core") placeCore(world, mats, p, index);
+    else if (p.kind === "field") placeField(world, mats, p, index);
+  }
+
   function buildCustom(def, mats, opts) {
     opts = opts || {};
     const theme = RA.THEMES[def.theme] || RA.THEMES.foundry;
@@ -2674,19 +3160,19 @@ window.RA = window.RA || {};
       killY: killY,
     });
     world.score = theme.sky;
-    const sky = RA.makeSky(theme.sky);
+    const sky = addSky(world, theme.sky);
     sky.raycast = function () {};
-    world.group.add(sky);
 
     let span = 14;
     function grow(x, z) { span = Math.max(span, Math.abs(x), Math.abs(z)); }
 
     (def.boxes || []).forEach(function (b, i) {
-      const mat = mats[b.mat] || mats.concrete;
+      const mat = forgeMat(mats, b.mat);
       const parts = forgeSplitBox(b, def.doors || []);
+      const dress = !!RA.FORGE_DRESS[b.mat];
       for (let p = 0; p < parts.length; p++) {
         const part = parts[p];
-        const mesh = addBox(world, mat, part.x0, part.y0, part.z0, part.x1, part.y1, part.z1, { tile: 3 });
+        const mesh = addBox(world, mat, part.x0, part.y0, part.z0, part.x1, part.y1, part.z1, { tile: 3, solid: !dress });
         forgeTag(mesh, "box", i);
       }
       grow(b.x0, b.z0);
@@ -2696,7 +3182,7 @@ window.RA = window.RA || {};
 
     (def.stairs || []).forEach(function (s, i) {
       const before = world.group.children.length;
-      const mat = mats[s.mat] || mats.steel;
+      const mat = forgeMat(mats, s.mat);
       addStairs(world, mat, s.x, s.z, s.y0, s.y1, s.dir, s.width || 2.2);
       stairWps(world, s.x, s.z, s.y0, s.y1, s.dir, s.width || 2.2);
       forgeTagRange(world, before, "stair", i);
@@ -2738,6 +3224,11 @@ window.RA = window.RA || {};
       glow.position.set(p.x, p.y - 0.2, p.z);
       world.group.add(glow);
       forgeTagRange(world, before, "light", i);
+    });
+
+    (def.props || []).forEach(function (p, i) {
+      placeForgeProp(world, mats, p, i);
+      grow(p.x, p.z);
     });
 
     (def.spawns || []).forEach(function (s) { spawn(world, s.x, s.y, s.z, s.yaw || 0); });
@@ -3213,6 +3704,23 @@ window.RA = window.RA || {};
     for (let i = 0; i < swept.length; i++) sweepMover(swept[i]);
     buildNav(world);
     for (let i = 0; i < swept.length; i++) applyPose(swept[i], 0);
+    if (RA.bakeLightMap) RA.bakeLightMap(world);
+    world.group.traverse(function (obj) {
+      if (!obj.isMesh || !obj.geometry) return;
+      const mat = obj.material;
+      if (!mat || mat.transparent || mat.isShaderMaterial || mat.isMeshBasicMaterial) {
+        obj.castShadow = false;
+        obj.receiveShadow = false;
+        return;
+      }
+      if (!obj.geometry.boundingBox) obj.geometry.computeBoundingBox();
+      const bb = obj.geometry.boundingBox;
+      // A thin deck that also casts paints its own top in shadow. The upper
+      // bridge is 0.26 thick, so it receives shadows and does not throw one.
+      const span = bb ? Math.min(bb.max.x - bb.min.x, bb.max.y - bb.min.y, bb.max.z - bb.min.z) : 1;
+      obj.receiveShadow = true;
+      obj.castShadow = span >= 0.32;
+    });
     return world;
   };
 })(window.RA);

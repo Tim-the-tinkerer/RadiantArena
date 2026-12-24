@@ -98,13 +98,21 @@ window.RA = window.RA || {};
           });
         }
       }
-      if (world.field && world.field.mat) world.field.mat.dispose();
+      const fields = RA.worldFields ? RA.worldFields(world) : [];
+      const dumped = [];
+      for (let i = 0; i < fields.length; i++) {
+        const mat = fields[i] && fields[i].mat;
+        if (!mat || dumped.indexOf(mat) >= 0) continue;
+        dumped.push(mat);
+        mat.dispose();
+      }
       if (world.livePickups) {
         for (let i = 0; i < world.livePickups.length; i++) {
           const plate = world.livePickups[i].plate;
           if (plate && plate.material) plate.material.dispose();
         }
       }
+      if (RA.releaseLightMap) RA.releaseLightMap(world);
       releaseGeos(world.group);
       scene.remove(world.group);
     }
@@ -134,6 +142,16 @@ window.RA = window.RA || {};
     hemi.groundColor.setHex(env.hemiGround);
     dirLight.color.setHex(env.dir);
     dirLight.position.set(env.dirPos[0], env.dirPos[1], env.dirPos[2]);
+    if (world && RA.fitSunShadow) RA.fitSunShadow(dirLight, world);
+  }
+
+  function castSun(obj) {
+    if (!obj || !obj.traverse) return;
+    obj.traverse(function (node) {
+      if (!node.isMesh) return;
+      node.castShadow = true;
+      node.receiveShadow = false;
+    });
   }
 
   function loadPreview() {
@@ -332,11 +350,22 @@ window.RA = window.RA || {};
   }
 
   function flagVented(pos) {
-    const f = world && world.field;
-    if (!f) return false;
-    if (pos.x < f.plane) return true;
-    const b = f.bay;
-    return f.down && pos.x < b.max.x && pos.x > b.min.x && pos.z > b.min.z && pos.z < b.max.z && pos.y < b.max.y && pos.y > b.min.y;
+    const fields = RA.worldFields(world);
+    for (let i = 0; i < fields.length; i++) {
+      const f = fields[i];
+      if (!f) continue;
+      // The carrier hull is one plane, so anything past it is already outside.
+      // A forge field is a door in a room. Only an open bay, or the jet through
+      // that door, takes a flag or a dropped gun.
+      if (f.plane != null) {
+        if (RA.fieldPast(f, pos.x, pos.z)) return true;
+      } else if (f.down && RA.fieldBlown(f, pos.x, pos.y, pos.z)) {
+        return true;
+      }
+      const b = f.bay;
+      if (f.down && b && pos.x < b.max.x && pos.x > b.min.x && pos.z > b.min.z && pos.z < b.max.z && pos.y < b.max.y && pos.y > b.min.y) return true;
+    }
+    return false;
   }
 
   function returnFlag(flag, by) {
@@ -573,6 +602,7 @@ window.RA = window.RA || {};
       const wm = RA.buildWeaponMesh(bot.weapon, "world");
       wm.rotation.set(0.5, 0.15, 0);
       bot.marine.gunHold.add(wm);
+      castSun(wm);
       bot.worldGun = wm;
     }
 
@@ -1153,7 +1183,7 @@ window.RA = window.RA || {};
       } else if (worldHit) {
         spark(end, w.color);
         if (worldHit.solid.hitch && RA.dropHitch) RA.dropHitch(worldHit.solid, actor);
-        if (worldHit.solid.fieldSwitch) tryField(true);
+        if (worldHit.solid.fieldSwitch) tryField(true, worldHit.solid.fieldSwitch);
       }
     }
   }
@@ -1563,8 +1593,10 @@ window.RA = window.RA || {};
   }
 
   function clearGunHold(hold) {
-    while (hold && hold.children.length) {
-      const child = hold.children[0];
+    if (!hold) return;
+    for (let i = hold.children.length - 1; i >= 0; i--) {
+      const child = hold.children[i];
+      if (!child.userData || !child.userData.weaponId) continue;
       releaseGeos(child);
       hold.remove(child);
     }
@@ -1577,6 +1609,7 @@ window.RA = window.RA || {};
     const wm = RA.buildWeaponMesh(bot.weapon, "world");
     wm.rotation.set(0.5, 0.15, 0);
     bot.marine.gunHold.add(wm);
+    castSun(wm);
     bot.worldGun = wm;
     const dual = dualEnforcers(bot);
     bot.marine.pose.dual = dual;
@@ -1585,6 +1618,7 @@ window.RA = window.RA || {};
       const left = RA.buildWeaponMesh("enforcer", "world");
       left.rotation.set(0.5, -0.15, 0);
       bot.marine.gunHoldLeft.add(left);
+      castSun(left);
       bot.worldGunLeft = left;
     }
   }
@@ -1724,7 +1758,7 @@ window.RA = window.RA || {};
           } else if (p.kind === "grenade") {
             bounceGrenade(p, hitPos, hitW.solid);
           } else {
-            if (hitW.solid.fieldSwitch && p.owner) tryField(true);
+            if (hitW.solid.fieldSwitch && p.owner) tryField(true, hitW.solid.fieldSwitch);
             explode(hitPos, p.radius, p.color, p.damage, p.owner, 11, p.cause);
             dropProjectile(p);
             projectiles.splice(i, 1);
@@ -1925,32 +1959,55 @@ window.RA = window.RA || {};
     audio.jump();
   }
 
-  function nearSwitch(a) {
-    const sw = world.field.sw;
-    return Math.hypot(a.pos.x - sw.x, a.pos.z - sw.z) < 1.8 && Math.abs(a.pos.y - sw.y) < 2.2;
+  function fieldNear(actor, field) {
+    if (!actor || !field || !field.sw) return false;
+    const sw = field.sw;
+    return Math.hypot(actor.pos.x - sw.x, actor.pos.z - sw.z) < 1.8 && Math.abs(actor.pos.y - sw.y) < 2.2;
   }
 
-  function toggleFieldNow() {
-    if (!world || !world.field || fieldCd > 0) return false;
+  function nearestFieldSwitch(actor) {
+    const fields = RA.worldFields(world);
+    let best = null;
+    let bd = 1e9;
+    for (let i = 0; i < fields.length; i++) {
+      const field = fields[i];
+      if (!fieldNear(actor, field)) continue;
+      const sw = field.sw;
+      const d = Math.hypot(actor.pos.x - sw.x, actor.pos.z - sw.z);
+      if (d < bd) { bd = d; best = field; }
+    }
+    return best;
+  }
+
+  function toggleFieldNow(field) {
+    const f = field && field.solid ? field : (world && world.field);
+    if (!world || !f || fieldCd > 0) return false;
     fieldCd = 0.45;
-    const down = RA.toggleField(world);
+    const down = RA.toggleField(world, f);
     announce(down ? "FIELD DOWN" : "FIELD UP");
     return true;
   }
 
-  function tryField(byShot) {
-    if (!world || !world.field || fieldCd > 0) return;
+  function tryField(byShot, field) {
+    if (!world || fieldCd > 0) return;
+    let f = field && field.solid ? field : null;
     if (!byShot) {
-      if (!player || player.dead || !nearSwitch(player)) return;
+      if (!player || player.dead) return;
+      f = nearestFieldSwitch(player);
+      if (!f) return;
+    } else if (!f) {
+      f = world.field || null;
     }
-    toggleFieldNow();
+    if (!f) return;
+    toggleFieldNow(f);
   }
 
   RA.botUseField = function (actor, wantDown) {
-    if (!actor || actor.dead || !world || !world.field) return false;
-    if (world.field.down === !!wantDown) return false;
-    if (!nearSwitch(actor)) return false;
-    return toggleFieldNow();
+    const f = actor && actor.fieldRef && actor.fieldRef.solid ? actor.fieldRef : (world && world.field);
+    if (!actor || actor.dead || !f) return false;
+    if (f.down === !!wantDown) return false;
+    if (!fieldNear(actor, f)) return false;
+    return toggleFieldNow(f);
   };
 
   function actorInBox(a, b) {
@@ -1966,7 +2023,7 @@ window.RA = window.RA || {};
     fieldCd = Math.max(0, fieldCd - dt);
     if (!world) return;
     const core = world.core;
-    const field = world.field;
+    const fields = RA.worldFields(world);
     for (let i = 0; i < actors.length; i++) {
       const a = actors[i];
       if (!a || a.dead) {
@@ -1976,32 +2033,35 @@ window.RA = window.RA || {};
       if (core) {
         for (let c = 0; c < core.length; c++) {
           if (!actorInBox(a, core[c])) continue;
-          if (a.pos.y < -1.2) kill(a, null, "core");
+          const killAt = core[c].killY != null ? core[c].killY : -1.2;
+          if (a.pos.y < killAt) kill(a, null, "core");
           else hurt(a, 36 * dt, null, "core");
           break;
         }
         if (a.dead) continue;
       }
-      if (!field || !field.down) {
+      let venting = false;
+      for (let f = 0; f < fields.length; f++) {
+        const field = fields[f];
+        if (!field || !field.down || !field.bay) continue;
+        if (RA.fieldBlown(field, a.pos.x, a.pos.y, a.pos.z)) {
+          kill(a, null, "vent");
+          venting = false;
+          break;
+        }
+        const bay = field.bay;
+        const inBay = a.pos.x < bay.max.x && a.pos.x > bay.min.x &&
+          a.pos.z > bay.min.z && a.pos.z < bay.max.z &&
+          a.pos.y < bay.max.y && a.pos.y > bay.min.y;
+        if (!inBay) continue;
+        RA.fieldPush(a, field);
+        venting = true;
+      }
+      if (a.dead) continue;
+      if (!venting) {
         a.ventT = 0;
         continue;
       }
-      const bay = field.bay;
-      const inBay = a.pos.x < bay.max.x && a.pos.x > bay.min.x &&
-        a.pos.z > bay.min.z && a.pos.z < bay.max.z &&
-        a.pos.y < bay.max.y && a.pos.y > bay.min.y;
-      const blown = a.pos.x < field.plane && a.pos.z > field.door.z0 - 1 && a.pos.z < field.door.z1 + 1 && a.pos.y < 6;
-      if (blown) {
-        kill(a, null, "vent");
-        continue;
-      }
-      if (!inBay) {
-        a.ventT = 0;
-        continue;
-      }
-      if (a.vel.x > -26) a.vel.x = -26;
-      if (a.pos.z < field.door.z0) { if (a.vel.z < 10) a.vel.z = 10; }
-      else if (a.pos.z > field.door.z1) { if (a.vel.z > -10) a.vel.z = -10; }
       a.ventT = (a.ventT || 0) + dt;
       if (a.ventT >= 2.4) kill(a, null, "vent");
     }
@@ -2185,10 +2245,9 @@ window.RA = window.RA || {};
     const m = Math.max(0, matchTime);
     hudSet("clock", String((m / 60) | 0).padStart(2, "0") + ":" + String((m % 60) | 0).padStart(2, "0"));
     let hint = "ESC / P · MENU";
-    if (world && world.field && player && !player.dead) {
-      const sw = world.field.sw;
-      const near = Math.hypot(player.pos.x - sw.x, player.pos.z - sw.z) < 1.8 && Math.abs(player.pos.y - sw.y) < 2.2;
-      if (near) hint = world.field.down ? "F  ·  RAISE FIELD" : "F  ·  DROP FIELD";
+    if (world && player && !player.dead) {
+      const near = nearestFieldSwitch(player);
+      if (near) hint = near.down ? "F  ·  RAISE FIELD" : "F  ·  DROP FIELD";
     }
     hudSet("menu-hint", hint);
     hudSet("killfeed", killMsgs.map((k) => "<div class='" + (k.you ? "you" : "") + "'>" + k.html + "</div>").join(""), "innerHTML");
@@ -2321,6 +2380,9 @@ window.RA = window.RA || {};
 
     renderHUD();
     renderer.clear();
+    // The camera is a child of the weapon scene. The world pass does not
+    // refresh a parented camera, so the level would draw the previous frame.
+    camera.updateMatrixWorld();
     renderer.render(scene, camera);
     if (state === "play" && viewGroup) {
       renderer.clearDepth();
@@ -2802,7 +2864,8 @@ window.RA = window.RA || {};
     renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: "high-performance", alpha: false });
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.toneMapping = THREE.NoToneMapping;
-    renderer.shadowMap.enabled = false;
+    renderer.shadowMap.enabled = true;
+    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     renderer.setPixelRatio(1);
     renderer.autoClear = false;
 
@@ -2821,8 +2884,12 @@ window.RA = window.RA || {};
     hemi = new THREE.HemisphereLight(0xffe0c0, 0x203040, 1.05);
     scene.add(hemi);
     dirLight = new THREE.DirectionalLight(0xffd0a0, 1.35);
-    dirLight.castShadow = false;
+    dirLight.castShadow = true;
+    dirLight.shadow.mapSize.set(2048, 2048);
+    dirLight.shadow.bias = -0.00035;
+    dirLight.shadow.normalBias = 0.05;
     scene.add(dirLight);
+    scene.add(dirLight.target);
     scene.add(new THREE.AmbientLight(0x5a6880, 0.55));
 
     try {

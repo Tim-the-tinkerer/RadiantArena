@@ -174,8 +174,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     @objc private func showAbout(_ sender: Any?) {
         let info = Bundle.main.infoDictionary
-        let version = info?["CFBundleShortVersionString"] as? String ?? "1.3.12"
-        let build = info?["CFBundleVersion"] as? String ?? "30"
+        let version = info?["CFBundleShortVersionString"] as? String ?? "1.3.16"
+        let build = info?["CFBundleVersion"] as? String ?? "34"
         var options: [NSApplication.AboutPanelOptionKey: Any] = [
             .applicationName: "Radiant Arena",
             .version: version,

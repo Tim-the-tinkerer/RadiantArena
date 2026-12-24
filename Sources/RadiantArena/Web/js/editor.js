@@ -16,6 +16,7 @@ window.RA = window.RA || {};
     ["light", "0", "LIGHT"],
     ["lava", "L", "LAVA"],
     ["flag", "G", "FLAG"],
+    ["machine", "M", "MACHINE"],
     ["erase", "X", "ERASE"],
   ];
   const HINT = {
@@ -32,6 +33,7 @@ window.RA = window.RA || {};
     light: "Click the cross. The lamp hangs on that square, under the ceiling when there is one.",
     lava: "Drag a pool from a corner. A short drag grows through the cursor. Leave a hole in the floor, or the pool sits inside it.",
     flag: "Click the cross for the blue flag, then the red flag. Put both on a floor.",
+    machine: "Click the cross. AIM is the run, the knock, and the blow. The hoist deck stays square to the grid.",
     erase: "Click a piece or its name to remove it. A roof gives way to the piece under the cursor.",
   };
   const MAT_COLOR = {
@@ -45,6 +47,19 @@ window.RA = window.RA || {};
     tealMetal: "#3d8a96",
     trim: "#1c2430",
     black: "#0b0d12",
+    wood: "#8a5a32",
+    glass: "#6aa8c8",
+    cyan: "#5ce8ff",
+    orange: "#ff7a30",
+    gold: "#ffe08a",
+  };
+  const PROP_COLOR = {
+    crate: "#8a5a32",
+    belt: "#c47a3a",
+    gantry: "#7d8ea0",
+    hoist: "#4a5966",
+    core: "#ff7a30",
+    field: "#5ce8ff",
   };
   const ITEM_LABEL = {
     health: "HEALTH", vial: "VIAL", mega: "MEGA", armor: "ARMOR", ammo: "AMMO",
@@ -63,6 +78,7 @@ window.RA = window.RA || {};
   let tool = "look";
   let matName = "concrete";
   let itemType = "health";
+  let propType = "crate";
   let aim = "n";
   let launch = "up";
   let levelY = 0;
@@ -81,6 +97,7 @@ window.RA = window.RA || {};
   let toolButtons = [];
   let matButtons = [];
   let itemButtons = [];
+  let machineButtons = [];
   let aimButtons = [];
   let launchButtons = [];
   let themeButtons = [];
@@ -210,7 +227,7 @@ window.RA = window.RA || {};
 
   function updateCounts() {
     if (!countEl || !doc) return;
-    const pieces = doc.boxes.length + doc.stairs.length + doc.lava.length;
+    const pieces = doc.boxes.length + doc.stairs.length + doc.lava.length + (doc.props ? doc.props.length : 0);
     countEl.textContent = pieces + " PIECES · " + doc.spawns.length + " SPAWNS · " + pathCount + " PATHS";
   }
 
@@ -275,7 +292,17 @@ window.RA = window.RA || {};
     if (kind === "light") return doc.lights;
     if (kind === "lava") return doc.lava;
     if (kind === "flag") return doc.flags;
+    if (kind === "prop") {
+      if (!doc.props) doc.props = [];
+      return doc.props;
+    }
     return null;
+  }
+
+  function propInfo(kind) {
+    const list = RA.FORGE_PROPS || [];
+    for (let i = 0; i < list.length; i++) if (list[i].id === kind) return list[i];
+    return { label: String(kind || "MACHINE").toUpperCase(), note: "" };
   }
 
   function itemInfo(name) {
@@ -312,6 +339,10 @@ window.RA = window.RA || {};
     if (hit.kind === "flag") return hit.index === 0 ? "Blue flag." : "Red flag.";
     if (hit.kind === "stair") return "Stairs. They climb toward AIM.";
     if (hit.kind === "door") return "Door. A walk through this wall.";
+    if (hit.kind === "prop") {
+      const info = propInfo(obj.kind);
+      return info.label + ". " + info.note;
+    }
     if (hit.kind === "box") return String(obj.mat || "solid").toUpperCase() + " piece.";
     return HINT.select;
   }
@@ -334,6 +365,11 @@ window.RA = window.RA || {};
     let s = 16;
     (map.boxes || []).forEach(function (b) {
       s = Math.max(s, Math.abs(b.x0), Math.abs(b.x1), Math.abs(b.z0), Math.abs(b.z1));
+    });
+    (map.props || []).forEach(function (p) {
+      const span = RA.forgePropSpan && RA.forgePropSpan(p);
+      if (span) s = Math.max(s, Math.abs(span[0]), Math.abs(span[3]), Math.abs(span[2]), Math.abs(span[5]));
+      else s = Math.max(s, Math.abs(p.x), Math.abs(p.z));
     });
     return s;
   }
@@ -456,6 +492,10 @@ window.RA = window.RA || {};
     if (kind === "door") return [obj.x0, obj.y, obj.z0, obj.x1, obj.y + obj.h, obj.z1];
     if (kind === "lava") return [obj.x0, obj.y - 0.4, obj.z0, obj.x1, obj.y + 0.45, obj.z1];
     if (kind === "stair") return stairBounds(obj);
+    if (kind === "prop" && RA.forgePropSpan) {
+      const span = RA.forgePropSpan(obj);
+      if (span) return span;
+    }
     if (kind === "flag") return [obj[0] - 0.25, obj[1], obj[2] - 0.25, obj[0] + 0.25, obj[1] + 1.45, obj[2] + 0.25];
     const y = obj.y || 0;
     return [obj.x - 0.45, y, obj.z - 0.45, obj.x + 0.45, y + 0.9, obj.z + 0.45];
@@ -545,6 +585,10 @@ window.RA = window.RA || {};
     if (kind === "flag") return pointReadout(index === 0 ? "BLUE FLAG" : "RED FLAG", obj[0], obj[1], obj[2]);
     if (kind === "pad") return pointReadout("PAD", obj.x, obj.y, obj.z, "Launch " + String(obj.launch || "up").toUpperCase());
     if (kind === "light") return pointReadout("LIGHT", obj.x, obj.y, obj.z);
+    if (kind === "prop") {
+      const info = propInfo(obj.kind);
+      return pointReadout(info.label, obj.x, obj.y, obj.z, "Aim " + String(obj.aim || "n").toUpperCase());
+    }
     return "";
   }
 
@@ -559,6 +603,7 @@ window.RA = window.RA || {};
     if (tool === "pad") return pointReadout("PAD", x, levelY + 0.02, z, "Launch " + String(launch || "up").toUpperCase());
     if (tool === "flag") return pointReadout(flagSlot % 2 === 0 ? "BLUE FLAG" : "RED FLAG", x, levelY, z);
     if (tool === "light") return pointReadout("LIGHT", x, RA.forgeLampY(doc.boxes, x, z, levelY), z);
+    if (tool === "machine") return describePiece("prop", { kind: propType, x: x, y: levelY, z: z, aim: aim }, 0);
     if (tool === "stair") {
       const dir = AIM_DIR[aim] || "-z";
       const corner = stairCorner(x, z, dir);
@@ -702,6 +747,10 @@ window.RA = window.RA || {};
       showFootprint("stair", {
         x: corner.x, z: corner.z, y0: levelY, y1: levelY + rise, dir: dir, width: 2.2,
       }, 0xc9b6ff);
+      return;
+    }
+    if (tool === "machine") {
+      showFootprint("prop", { kind: propType, x: x, y: levelY, z: z, aim: aim }, PROP_COLOR[propType] ? parseInt(PROP_COLOR[propType].slice(1), 16) : 0xffb070);
     }
   }
 
@@ -740,7 +789,8 @@ window.RA = window.RA || {};
       }, 0x5ce8ff);
       return next;
     }
-    const color = sel.kind === "lava" ? 0xff5510 : sel.kind === "flag" ? (sel.index === 0 ? 0x3a7cff : 0xff4d4d) : 0xffe08a;
+    const propHex = sel.kind === "prop" && PROP_COLOR[next.kind] ? parseInt(PROP_COLOR[next.kind].slice(1), 16) : 0;
+    const color = sel.kind === "lava" ? 0xff5510 : sel.kind === "flag" ? (sel.index === 0 ? 0x3a7cff : 0xff4d4d) : propHex || 0xffe08a;
     showFootprint(sel.kind, next, color);
     return next;
   }
@@ -931,6 +981,7 @@ window.RA = window.RA || {};
     pathsBox.checked = doc.autoPaths !== false;
     markChoice(matButtons, "mat", matName);
     markChoice(itemButtons, "item", itemType);
+    markChoice(machineButtons, "machine", propType);
     markChoice(aimButtons, "aim", aim);
     markChoice(launchButtons, "launch", launch);
     refreshSteps();
@@ -1155,7 +1206,7 @@ window.RA = window.RA || {};
   // A click that misses the body but passes near it. Walls stay on the ray hit.
   function markerCandidates(ray) {
     if (!ray || !doc || !RA.forgeMarkPoint) return [];
-    const kinds = ["pickup", "spawn", "flag", "pad", "light"];
+    const kinds = ["pickup", "spawn", "flag", "pad", "light", "prop"];
     const reach2 = 0.95 * 0.95;
     const origin = ray.origin;
     const dir = ray.direction;
@@ -1301,6 +1352,14 @@ window.RA = window.RA || {};
       });
       flagSlot = slot + 1;
       setStatus(slot === 0 ? "Blue flag set. Click again for the red flag." : "Red flag set.");
+      return;
+    }
+    if (tool === "machine") {
+      const props = listFor("prop");
+      if (!roomFor(props, 24, "machines")) return;
+      const kind = propType;
+      const face = aim;
+      mutate(function () { props.push({ kind: kind, x: x, y: levelY, z: z, aim: face }); });
     }
   }
 
@@ -1385,13 +1444,16 @@ window.RA = window.RA || {};
 
   function eraseHit(hit) {
     if (!hit) {
-      setStatus("Click a floor, wall, door, item, or marker.");
+      setStatus("Click a floor, wall, door, machine, item, or marker.");
       return;
     }
     const list = listFor(hit.kind);
     if (!list || list[hit.index] == null) return;
     const index = hit.index;
     const doomed = hit.kind === "box" ? list[index] : null;
+    // Rebuild draws the selection. Clear it first, or the next piece of this
+    // kind is shown as selected after the splice.
+    selected = null;
     mutate(function () {
       if (doomed && doc.doors) {
         doc.doors = doc.doors.filter(function (d) {
@@ -1400,7 +1462,6 @@ window.RA = window.RA || {};
       }
       list.splice(index, 1);
     });
-    selected = null;
   }
 
   function holdPointer(ev) {
@@ -1440,6 +1501,12 @@ window.RA = window.RA || {};
       if (hit.kind === "spawn") {
         aim = nearestAim(obj.yaw || 0);
         markChoice(aimButtons, "aim", aim);
+      }
+      if (hit.kind === "prop") {
+        aim = obj.aim || "n";
+        propType = obj.kind || propType;
+        markChoice(aimButtons, "aim", aim);
+        markChoice(machineButtons, "machine", propType);
       }
       setStatus(pieceNote(hit, obj));
       const y = dragPlane(hit.kind, obj);
@@ -1519,7 +1586,7 @@ window.RA = window.RA || {};
       return;
     }
     const py = y == null ? levelY : y;
-    if (tool === "spawn" || tool === "item" || tool === "pad" || tool === "flag" || tool === "light" || tool === "stair") {
+    if (tool === "spawn" || tool === "item" || tool === "pad" || tool === "flag" || tool === "light" || tool === "stair" || tool === "machine") {
       cursorMark.visible = false;
       return;
     }
@@ -1606,7 +1673,7 @@ window.RA = window.RA || {};
       hoverDoor = null;
       const p = planePoint(ev, levelY);
       showCursor(p, levelY);
-      const pointTool = tool === "item" || tool === "spawn" || tool === "pad" || tool === "flag" || tool === "light" || tool === "stair";
+      const pointTool = tool === "item" || tool === "spawn" || tool === "pad" || tool === "flag" || tool === "light" || tool === "stair" || tool === "machine";
       if (pointTool && p) {
         hoverPoint = { x: snap(p.x), z: snap(p.z) };
         showCommitAt(hoverPoint);
@@ -1696,7 +1763,7 @@ window.RA = window.RA || {};
     }
     if (g.kind !== "draw") return;
     dismissPreview();
-    const pointTool = tool === "stair" || tool === "spawn" || tool === "item" || tool === "pad" || tool === "light" || tool === "flag";
+    const pointTool = tool === "stair" || tool === "spawn" || tool === "item" || tool === "pad" || tool === "light" || tool === "flag" || tool === "machine";
     if (pointTool) {
       placePoint(g.b || g.a);
       return;
@@ -1774,8 +1841,16 @@ window.RA = window.RA || {};
 
   function turnSelected() {
     const obj = piece(selected);
+    if (obj && selected.kind === "prop") {
+      const order = ["n", "e", "s", "w"];
+      const i = order.indexOf(obj.aim || "n");
+      aim = order[(i + 1) % 4];
+      markChoice(aimButtons, "aim", aim);
+      mutate(function () { obj.aim = aim; });
+      return;
+    }
     if (!obj || selected.kind !== "spawn") {
-      setStatus("Select a spawn, then turn it.");
+      setStatus("Select a spawn or a machine, then turn it.");
       return;
     }
     const next = (obj.yaw || 0) + Math.PI / 2;
@@ -1818,7 +1893,7 @@ window.RA = window.RA || {};
     const toolKey = {
       Digit1: "look", Digit2: "select", Digit3: "floor", Digit4: "wall", Digit5: "block",
       Digit6: "stair", Digit7: "spawn", Digit8: "item", Digit9: "pad", Digit0: "light",
-      KeyO: "door", KeyL: "lava", KeyG: "flag", KeyX: "erase",
+      KeyO: "door", KeyL: "lava", KeyG: "flag", KeyM: "machine", KeyX: "erase",
     };
     if (toolKey[code]) {
       setTool(toolKey[code]);
@@ -2052,6 +2127,7 @@ window.RA = window.RA || {};
         if (obj && (selected.kind === "box" || selected.kind === "stair") && obj.mat !== name) {
           mutate(function () { obj.mat = name; });
         }
+        if (RA.FORGE_DRESS[name]) setStatus(b.title + " does not hold a fighter.");
       });
       mats.appendChild(b);
       matButtons.push(b);
@@ -2075,7 +2151,9 @@ window.RA = window.RA || {};
         const obj = piece(selected);
         if (obj && selected.kind === "stair") mutate(function () { obj.dir = AIM_DIR[aim]; });
         else if (obj && selected.kind === "spawn") mutate(function () { obj.yaw = aimYaw(aim); });
+        else if (obj && selected.kind === "prop") mutate(function () { obj.aim = aim; });
         else if (spawnMark && spawnMark.visible) poseSpawnMark(spawnMark.position.x, levelY, spawnMark.position.z);
+        if (hoverPoint && tool === "machine") showCommitAt(hoverPoint);
         updatePanel();
       });
       aimRow.appendChild(b);
@@ -2125,6 +2203,36 @@ window.RA = window.RA || {};
       itemButtons.push(b);
     });
     left.appendChild(items);
+
+    left.appendChild(el("div", "forge-k", "MACHINE"));
+    const machines = el("div", "forge-items");
+    (RA.FORGE_PROPS || []).forEach(function (spec) {
+      const b = btn("forge-item", "");
+      const chip = el("span", "forge-chip");
+      chip.style.background = PROP_COLOR[spec.id] || "#9fd7ff";
+      b.appendChild(chip);
+      b.appendChild(document.createTextNode(spec.label));
+      b.dataset.machine = spec.id;
+      b.title = spec.note;
+      b.addEventListener("click", function () {
+        propType = spec.id;
+        markChoice(machineButtons, "machine", propType);
+        const obj = piece(selected);
+        if (obj && selected.kind === "prop" && obj.kind !== spec.id) mutate(function () { obj.kind = spec.id; });
+        else setTool("machine");
+        if (hoverPoint && tool === "machine") showCommitAt(hoverPoint);
+        updatePanel();
+        setStatus(spec.label + ". " + spec.note);
+      });
+      machines.appendChild(b);
+      machineButtons.push(b);
+    });
+    left.appendChild(machines);
+    const machineKeys = el("div", "forge-keys");
+    (RA.FORGE_PROPS || []).forEach(function (spec) {
+      machineKeys.appendChild(keyRow(PROP_COLOR[spec.id] || "#9fd7ff", spec.label, spec.note));
+    });
+    left.appendChild(machineKeys);
 
     left.appendChild(el("div", "forge-k", "KEY"));
     const keys = el("div", "forge-keys");

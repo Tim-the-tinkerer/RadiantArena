@@ -290,7 +290,12 @@ struct GameWebView: NSViewRepresentable {
                 let down = event.type == .keyDown
                 if capturing {
                     if down { noteHardware(keyIsDown(for: name)) }
-                    eval("RA.input&&RA.input.key(\(Self.quote(name)),\(down))")
+                    // W and Up share one name. A key-up only releases it when
+                    // the other physical key is up too. The poll cannot press it again.
+                    let partnerHeld = !down && keyIsDown(for: name)
+                    if !partnerHeld {
+                        eval("RA.input&&RA.input.key(\(Self.quote(name)),\(down))")
+                    }
                     if name == "escape" && down {
                         setCapture(false)
                     }

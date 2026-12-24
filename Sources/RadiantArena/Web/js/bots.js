@@ -261,33 +261,61 @@ window.RA = window.RA || {};
     return best;
   }
 
+  function fieldList(world) {
+    return RA.worldFields ? RA.worldFields(world) : [];
+  }
+
+  function switchDist(bot, field) {
+    const sw = field.sw;
+    return Math.hypot(bot.pos.x - sw.x, bot.pos.z - sw.z) + Math.abs(bot.pos.y - sw.y);
+  }
+
   // The nearest healthy bot outside the bay uses the switch. Drop it on an
   // enemy only when no teammate is in there. Raise it to pull a teammate back.
   function fieldJobFor(bot, world, actors) {
-    const f = world && world.field;
-    if (!f || !fieldCandidate(f, bot)) return null;
-    let enemy = false, ally = false;
-    for (let i = 0; i < actors.length; i++) {
-      const o = actors[i];
-      if (!o || o.dead || o === bot || !inFieldBay(f, o.pos)) continue;
-      if (bot.team != null && o.team === bot.team) ally = true;
-      else enemy = true;
+    bot.fieldRef = null;
+    const fields = fieldList(world);
+    let best = null;
+    let bd = 1e9;
+    for (let f = 0; f < fields.length; f++) {
+      const field = fields[f];
+      if (!field || !fieldCandidate(field, bot)) continue;
+      let enemy = false, ally = false;
+      for (let i = 0; i < actors.length; i++) {
+        const o = actors[i];
+        if (!o || o.dead || o === bot || !inFieldBay(field, o.pos)) continue;
+        if (bot.team != null && o.team === bot.team) ally = true;
+        else enemy = true;
+      }
+      let job = null;
+      if (!field.down && enemy && !ally) job = "drop";
+      else if (field.down && ally && !enemy) job = "raise";
+      if (!job || nearestFieldBot(field, actors) !== bot) continue;
+      const d = switchDist(bot, field);
+      if (d < bd) { bd = d; best = { job: job, field: field }; }
     }
-    let job = null;
-    if (!f.down && enemy && !ally) job = "drop";
-    else if (f.down && ally && !enemy) job = "raise";
-    if (!job || nearestFieldBot(f, actors) !== bot) return null;
-    return job;
+    if (!best) return null;
+    bot.fieldRef = best.field;
+    return best.job;
   }
 
   function fieldReset(bot, world, actors) {
-    const f = world && world.field;
-    if (!f || !f.down || !fieldCandidate(f, bot)) return false;
-    for (let i = 0; i < actors.length; i++) {
-      const o = actors[i];
-      if (o && !o.dead && inFieldBay(f, o.pos)) return false;
+    const fields = fieldList(world);
+    let best = null;
+    let bd = 1e9;
+    for (let f = 0; f < fields.length; f++) {
+      const field = fields[f];
+      if (!field || !field.down || !fieldCandidate(field, bot)) continue;
+      let blocked = false;
+      for (let i = 0; i < actors.length; i++) {
+        const o = actors[i];
+        if (o && !o.dead && inFieldBay(field, o.pos)) { blocked = true; break; }
+      }
+      if (blocked || nearestFieldBot(field, actors) !== bot) continue;
+      const d = switchDist(bot, field);
+      if (d < bd) { bd = d; best = field; }
     }
-    return nearestFieldBot(f, actors) === bot;
+    return best;
   }
 
   function soonPickup(bot, world) {
@@ -318,22 +346,107 @@ window.RA = window.RA || {};
     return true;
   }
 
-  function hoistMover(world) {
+  function hoistMover(world, bot) {
     const list = world.movers || [];
-    for (let i = 0; i < list.length; i++) if (list[i].carry) return list[i];
+    if (bot) {
+      const lifting = bot.lift === "board" || bot.lift === "ride" || bot.lift === "exit";
+      let best = null;
+      let bd = 1e9;
+      for (let i = 0; i < list.length; i++) {
+        const m = list[i];
+        if (!m || !m.carry || !m.forge || !m.ride) continue;
+        const d = Math.hypot(bot.pos.x - m.ride.cx, bot.pos.z - m.ride.cz);
+        if (d >= 16 && !lifting) continue;
+        if (d < bd) { bd = d; best = m; }
+      }
+      if (best) return best;
+    }
+    for (let i = 0; i < list.length; i++) {
+      const m = list[i];
+      if (m && m.carry && !m.forge) return m;
+    }
     return null;
+  }
+
+  // along is AIM. A north hoist at z 20.5 reads along as 20.5 - z and side as x.
+  function steerForgeHoist(bot, hoist, seen) {
+    const ride = hoist.ride;
+    const goal = bot.seekPos;
+    const onHoistRide = bot.lift === "board" || bot.lift === "ride" || bot.lift === "exit";
+    const floorY = ride.floorY;
+    const dist = Math.hypot(bot.pos.x - ride.cx, bot.pos.z - ride.cz);
+    const wantUp = !!(goal && goal.y > floorY + 6);
+    if (!wantUp && !onHoistRide) return "skip";
+    if (dist > 14 && !onHoistRide) return "skip";
+    const dx = bot.pos.x - ride.cx;
+    const dz = bot.pos.z - ride.cz;
+    const along = dx * ride.ox + dz * ride.oz;
+    const side = dx * ride.rx + dz * ride.rz;
+    const top = hoist.solid.max.y;
+    function go(lx, lz) {
+      const wx = ride.cx + ride.ox * lz + ride.rx * lx;
+      const wz = ride.cz + ride.oz * lz + ride.rz * lx;
+      bot.wish.set(wx - bot.pos.x, 0, wz - bot.pos.z);
+    }
+    const onDeck = Math.abs(side) < 1.2 && along > -1.1 && along < 1.2 &&
+      bot.pos.y > top - 0.35 && bot.pos.y < top + 0.45;
+    if (bot.pos.y > ride.loftY && along > 1.55) {
+      bot.lift = null;
+      bot.replan = true;
+      bot.path = null;
+      bot.wish.set(0, 0, 0);
+      return "drop";
+    }
+    if ((bot.lift === "exit" && bot.pos.y > floorY + 10) || (onDeck && top > floorY + 10.65)) {
+      bot.lift = "exit";
+      go(0.72, 1.95);
+      return "hold";
+    }
+    if (onDeck) {
+      bot.lift = "ride";
+      const hx = 0.72 - side;
+      const hz = 0.25 - along;
+      if (Math.hypot(hx, hz) < 0.3) bot.wish.set(0, 0, 0);
+      else go(0.72, 0.25);
+      return "hold";
+    }
+    const inShaft = Math.abs(side) < 1.55 && along > -1.4 && along < 1.45 && bot.pos.y < floorY + 2;
+    if (inShaft && top > floorY + 1.15) {
+      bot.lift = "wait";
+      go(2.45, 2.05);
+      return "hold";
+    }
+    const nearWait = Math.hypot(side - 2.45, along - 2.05) < 0.7;
+    if ((nearWait || bot.lift === "board") && top < floorY + 0.9 && bot.pos.y < floorY + 2) {
+      bot.lift = "board";
+      go(0.72, 0.25);
+      return "hold";
+    }
+    if (seen && !onHoistRide) {
+      bot.lift = null;
+      return "drop";
+    }
+    bot.lift = "wait";
+    go(2.45, 2.05);
+    return "hold";
   }
 
   // Straight-up pads and the hoist are routes. Other pads are avoided unless
   // the bot has already stepped onto the one it chose.
   function steerLift(bot, world, seen) {
-    const hoist = hoistMover(world);
+    const hoist = hoistMover(world, bot);
     const pad = centerPad(world);
     const goal = bot.seekPos;
     const onHoistRide = bot.lift === "board" || bot.lift === "ride" || bot.lift === "exit";
     const onPadRide = bot.lift === "commit" || bot.lift === "air" || bot.lift === "approach";
 
-    if (hoist && goal && goal.y > 9.5 && (bot.pos.y < 2.5 || onHoistRide) && (Math.abs(bot.pos.x) < 13 || onHoistRide)) {
+    if (hoist && hoist.forge && hoist.ride) {
+      const held = steerForgeHoist(bot, hoist, seen);
+      if (held === "hold") return true;
+      if (held === "drop") return false;
+    }
+
+    if (hoist && !hoist.forge && goal && goal.y > 9.5 && (bot.pos.y < 2.5 || onHoistRide) && (Math.abs(bot.pos.x) < 13 || onHoistRide)) {
       const top = hoist.solid.max.y;
       const onDeck = Math.abs(bot.pos.x) < 1.2 && bot.pos.z > 19.3 && bot.pos.z < 21.6 &&
         bot.pos.y > top - 0.35 && bot.pos.y < top + 0.45;
@@ -627,6 +740,7 @@ window.RA = window.RA || {};
       let seekPos = null;
       const fieldJob = fieldJobFor(bot, world, actors);
       bot.fieldJob = fieldJob;
+      let resetField = null;
       const soon = soonPickup(bot, world);
       if (bot.seekHealth) {
         const heldP = aliveSeek("heal");
@@ -655,20 +769,21 @@ window.RA = window.RA || {};
           bot.seekType = soon.type;
           goal = nearestWp(world, soon.pos);
         }
-      } else if (fieldJob && world.field && world.field.use) {
-        seekPos = world.field.use;
+      } else if (fieldJob && bot.fieldRef && bot.fieldRef.use) {
+        seekPos = bot.fieldRef.use;
         bot.seekType = null;
-        goal = nearestWp(world, world.field.use);
+        goal = nearestWp(world, bot.fieldRef.use);
       } else if (soon) {
         seekPos = soon.pos;
         bot.seekType = soon.type;
         goal = nearestWp(world, soon.pos);
-      } else if (world.flags && fieldReset(bot, world, actors) && world.field && world.field.use) {
+      } else if (world.flags && (resetField = fieldReset(bot, world, actors)) && resetField.use) {
         // Capture always has a flag job, so the idle raise below never runs.
         bot.fieldJob = "raise";
-        seekPos = world.field.use;
+        bot.fieldRef = resetField;
+        seekPos = resetField.use;
         bot.seekType = null;
-        goal = nearestWp(world, world.field.use);
+        goal = nearestWp(world, resetField.use);
       } else if (world.flags && bot.team != null) {
         const spot = ctfSeek(bot, world);
         seekPos = spot;
@@ -705,11 +820,12 @@ window.RA = window.RA || {};
             goal = nextRoam();
           }
         }
-      } else if (fieldReset(bot, world, actors) && world.field && world.field.use) {
+      } else if ((resetField = fieldReset(bot, world, actors)) && resetField.use) {
         bot.fieldJob = "raise";
-        seekPos = world.field.use;
+        bot.fieldRef = resetField;
+        seekPos = resetField.use;
         bot.seekType = null;
-        goal = nearestWp(world, world.field.use);
+        goal = nearestWp(world, resetField.use);
       } else {
         goal = nextRoam();
       }

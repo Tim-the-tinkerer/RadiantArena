@@ -1,8 +1,10 @@
 # Radiant Arena Help
 
-**Version 1.3.12**
+**Version 1.3.16**
 
 A fast arena deathmatch shooter. Four maps, bots, nine guns. Original work. Not affiliated with Epic Games.
+
+The sun casts a soft shadow from the arena and from each fighter. Corners are darker, and a hanging lamp leaves a bright pool. On Aether, clouds drift across the sky, their shadows cross the courts, and dust rides the wind. The upper bridge stays bright. Each stair flight inside a tower has a warm light.
 
 Open this from the project, or use **Help → Controls** in the app.
 
@@ -30,7 +32,7 @@ Skill is Novice, Skilled, or Insane. The mutator is **Off**, **Instagib**, **Rai
 | **QUIT GAME** | Exit Radiant Arena (pause menu or lobby) |
 | Match over → **RETURN TO LOBBY** | Back to the title screen |
 
-The HUD shows `ESC / P · MENU` during a match. Pausing releases the mouse so you can click the buttons. Switching to another app pauses the match, releases the mouse, and clears the keys you were holding. The match stays paused until you resume. A Command shortcut still goes to the menu, and letting go of a move key or a mouse button reaches the game, so you do not keep running or firing. During a match, a move key, jump, or crouch the keyboard has released is cleared, so the marine stops when no button is held.
+The HUD shows `ESC / P · MENU` during a match. Pausing releases the mouse so you can click the buttons. Switching to another app pauses the match, releases the mouse, and clears the keys you were holding. The match stays paused until you resume. A Command shortcut still goes to the menu, and letting go of a move key or a mouse button reaches the game, so you do not keep running or firing. During a match, a move key, jump, or crouch the keyboard has released is cleared, so the marine stops when no button is held. W and Up are the same step, and so are the other arrow pairs. Letting go of one leaves you moving while the other is held.
 
 ## Combat
 
@@ -47,7 +49,7 @@ The HUD shows `ESC / P · MENU` during a match. Pausing releases the mouse so yo
 | `Tab` | Scoreboard |
 | `F` | On the carrier, drop or raise the shuttle-bay field when you are at the console. Shooting the switch does the same |
 
-You spawn with an **Enforcer** and **Impact Gauntlet**. Other guns are on the map. Pick up a second Enforcer while you still have rounds in one, and you hold a pistol in each hand. They share the magazine. Each click fires the next pistol, at the same rate and damage, and the name reads **ENFORCERS**. A full magazine still takes that second pistol. An empty Enforcer is a single pistol again. A respawn returns to one. An empty gun switches to the Enforcer, then to the Gauntlet. Instagib and Rail have no Gauntlet, so they stay on the rail. A death drops the gun that was in that hand, with the rounds still in it. Anyone still standing can pick it up. It fades after 25 seconds. The gauntlet stays with the body. A gun that falls into the pit, the core, or an open shuttle bay is gone.
+You spawn with an **Enforcer** and **Impact Gauntlet**. Other guns are on the map. Pick up a second Enforcer while you still have rounds in one, and you hold a pistol in each hand. They share the magazine. Each click fires the next pistol, at the same rate and damage, and the name reads **ENFORCERS**. A full magazine still takes that second pistol. An empty Enforcer is a single pistol again. A respawn returns to one. An empty gun switches to the Enforcer, then to the Gauntlet. Instagib and Rail have no Gauntlet, so they stay on the rail. A death drops the gun that was in that hand, with the rounds still in it. Anyone still standing can pick it up. It fades after 25 seconds. The gauntlet stays with the body. A gun that falls into the pit, the core, or an open bay is gone. A closed bay field leaves it.
 
 - **Shock Lance** — primary beam, alt orb. Shoot the orb with the beam for a **shock combo**. Hitscan streaks follow the shot, including straight up and straight down.
 - **Shard Cannon** — a spread of pellets. The alt grenade bounces off walls and floors, and explodes on a fighter or when the fuse runs out.
@@ -78,7 +80,7 @@ Touch the enemy flag to pick it up. Carry it to your own flag and touch that fla
 
 A dropped flag returns by itself after 25 seconds. Dying, lava, or a fall into the void drops the flag you are carrying. Shots and splash from a teammate do not hurt you. Your own rockets still do.
 
-The flags stand in the Foundry corners, on the ground floor of each Aether tower, in the two south rooms of the Warehouse, and on the carrier in command and engineering. The clock still ends the match. Equal captures is a draw. Frags do not end a capture match. A flag dropped in the carrier's core, or in the bay while the field is down, goes home at once.
+The flags stand in the Foundry corners, on the ground floor of each Aether tower, in the two south rooms of the Warehouse, and on the carrier in command and engineering. The clock still ends the match. Equal captures is a draw. Frags do not end a capture match. A flag dropped in the carrier's core, or in the bay while the field is down, goes home at once. A closed bay field leaves a dropped flag where it fell. An open field takes it in the bay and through the door. On Carrier, a flag past the hull still goes home.
 
 ## Maps
 
@@ -87,7 +89,7 @@ The flags stand in the Foundry corners, on the ground floor of each Aether tower
 - **DM-Warehouse** — tall depot of rooms on three levels. The belt hits when it shoves you. Shoot the gantry load and it falls on whoever is underneath, then hangs itself again. When the hoist reaches the loft it knocks anyone waiting on the lip. The hoist can still be ridden, and a jump on the deck climbs as high as a jump on the floor
 - **DM-Carrier** — a ship larger than the warehouse, two decks joined by corridors. Engineering burns around a live core. Crew quarters and command are upstairs. One shuttle sits in a small bay. The bay door is a force field and it starts closed. Stand at the console in the next room and press **F**, or shoot the switch, to drop it. Anyone still in the bay is blown into space. The same control raises the field. Bots drop it to vent an enemy when no teammate is in the bay, raise it to save a teammate, and raise it again once the bay is empty, including in capture. Standing in the core burns you. The deck past the warning line is solid. The shuttle bay is the only way into space
 
-Bots follow those routes. In the warehouse they ride the hoist from the center hall, and on Aether they take the center pad up to the bridge. A miss off that pad, or a fall off the hoist, sends the bot back to a route. Wing routes still use the stairs. They walk up to the weapon pickups, and they pick up a gun a fighter dropped. A hurt bot leaves an armor plate it is already full on. A hoist ride ends when that bot dies. In a fight on open ground they run a straight line, then hold a short step to one side. Two bots stand and shoot once they are in range. They miss some shots, on the spread set for that skill. A rail charges before it fires, and the Stinger spins up. They keep the gun they have until the distance has clearly left its range. In capture a route starts from a waypoint on their own floor that they can see, so a wall does not pin them.
+Kael, Nyx, Rourke, Sable, and Juno are people. Vex and Helix are armored machines. Each one holds the gun in front and aims it the way they face. Bots follow those routes. In the warehouse they ride the hoist from the center hall, and on Aether they take the center pad up to the bridge. A miss off that pad, or a fall off the hoist, sends the bot back to a route. Wing routes still use the stairs. They walk up to the weapon pickups, and they pick up a gun a fighter dropped. A hurt bot leaves an armor plate it is already full on. A hoist ride ends when that bot dies. In a fight on open ground they run a straight line, then hold a short step to one side. Two bots stand and shoot once they are in range. They miss some shots, on the spread set for that skill. A rail charges before it fires, and the Stinger spins up. They keep the gun they have until the distance has clearly left its range. In capture a route starts from a waypoint on their own floor that they can see, so a wall does not pin them.
 
 ## Map Forge
 
@@ -96,19 +98,21 @@ Bots follow those routes. In the warehouse they ride the hoist from the center h
 | Control | Action |
 |---------|--------|
 | Left drag | Floor, wall, block, or lava. The first click stays a corner. The gold cross is the grid point |
-| Click | Door, stairs, a spawn, an item, a pad, a light, or a flag. It commits where you release |
+| Click | Door, stairs, a spawn, an item, a pad, a light, a flag, or a machine. It commits where you release |
 | Right drag | Slide the map while north is up. **TOP** brings the orbit back, and then a drag looks around |
 | Scroll | Zoom |
 | `W A S D` | Slide the view. With north up, W is north and D is east. D still slides. The door is O |
 | **TOP** | North up. The fine grid is one square |
 | `[` `]` | Working level down / up |
 | `V` | WALLS UP, CUTAWAY, WALLS DOWN |
-| `1` LOOK, `2` SELECT, `3` FLOOR, `4` WALL, `O` DOOR | Then `5` BLOCK, `6` STAIRS, `7` SPAWN, `8` ITEM, `9` PAD, `0` LIGHT, `L` LAVA, `G` FLAG, `X` ERASE |
+| `1` LOOK, `2` SELECT, `3` FLOOR, `4` WALL, `O` DOOR | Then `5` BLOCK, `6` STAIRS, `7` SPAWN, `8` ITEM, `9` PAD, `0` LIGHT, `L` LAVA, `G` FLAG, `M` MACHINE, `X` ERASE |
 | Undo | UNDO, or Command-Z |
 
-The top of a new floor is the working level. Walls and blocks sit on that level. A floor, wall, block, or pool grows through the cursor when the drag is short, and the edges stay on the grid. Stairs climb toward **AIM** by the **RISE**. Put the top step on the upper floor. A spawn faces **AIM**. The post shows that facing, and a square inside a wall steps to the nearest open one. A light hangs on the cross. The ghost shows that spot, under the ceiling when there is one, and a ring stays on the square. **SELECT** takes the piece or its name. The panel shows a spawn's number, position, and facing. A wall or a floor shows its corners and its size. Drag moves it on the grid, and the release uses the square under the pointer. Back on the square you grabbed, the piece stays. N, E, S, and W move it one square. A route line that names a spawn shows that spawn. The preview is the item or the footprint the release will place. A roof gives way to the piece under the cursor. With north up, a click takes the piece on the working level when another piece sits on that square. A light counts as the floor it hangs over. A wall that is up stays the wall.
+The top of a new floor is the working level. Walls and blocks sit on that level. A floor, wall, block, or pool grows through the cursor when the drag is short, and the edges stay on the grid. Stairs climb toward **AIM** by the **RISE**. Put the top step on the upper floor. A spawn faces **AIM**. The post shows that facing, and a square inside a wall steps to the nearest open one. A light hangs on the cross. The ghost shows that spot, under the ceiling when there is one, and a ring stays on the square. **SELECT** takes the piece or its name. The panel shows a spawn's number, position, and facing. A wall or a floor shows its corners and its size. Drag moves it on the grid, and the release uses the square under the pointer. Back on the square you grabbed, the piece stays. N, E, S, and W move it one square. A route line that names a spawn shows that spawn. The preview is the item or the footprint the release will place. A roof gives way to the piece under the cursor. With north up, a click takes the piece on the working level when another piece sits on that square. A light counts as the floor it hangs over. A wall that is up stays the wall. Erasing a piece clears the selection, so the next piece is not left selected.
 
 **DOOR** (O) cuts a walk through the wall you click. The opening starts at the floor, with a header above it. Slide it along the wall, or erase it. Moving the wall carries the door. A door in a corner stays with the wall you cut, and a door on a high or low wall stays there when the map is reloaded.
+
+**MACHINE** (M) places a crate, a belt, a gantry, a hoist, a core, or a bay field. **AIM** is the way a belt runs, the way a gantry sled runs, the way a hoist knocks, and the way a field blows. The hoist deck stays square to the grid. A crate stops a walk. A belt is a roller lane, and the crate on it shoves and hits. Shoot the gantry load and it drops onto the floor where that gantry stands. The hoist rides up and knocks anyone on the lip. A rider still on the deck is not knocked off. Standing in a core burns, and falling through it kills. The field switch stands outside the bay. Stand there and press **F**, or shoot the switch. Bots ride a hoist you place, and they use a bay field you place. Glass, cyan, orange, and gold do not hold a fighter. Wood does.
 
 **V** cycles the view. **WALLS UP** shows the building. **CUTAWAY** hides the roof. The walls stay put when the view turns. The floor of the level you are editing stays up. **WALLS DOWN** hides every wall and roof. The ground floor stays in all three. A hidden piece is not a click, so you can select what is inside. **PLAY THIS MAP** builds the solid rooms again.
 

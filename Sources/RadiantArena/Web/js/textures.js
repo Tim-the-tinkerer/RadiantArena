@@ -201,7 +201,7 @@ window.RA = window.RA || {};
 
     const lavaMap = lava(tex, aniso);
 
-    return {
+    const outMats = {
       steel: std(steelMap),
       darkSteel: std(darkMap, { color: 0xb8c4d4 }),
       rust: std(rustMap),
@@ -228,7 +228,20 @@ window.RA = window.RA || {};
       }),
       black: new THREE.MeshLambertMaterial({ color: 0x0b0d12 }),
       trim: new THREE.MeshLambertMaterial({ color: 0x1c2430 }),
+      wood: new THREE.MeshLambertMaterial({ color: 0x8a5a32 }),
+      woodDark: new THREE.MeshLambertMaterial({ color: 0x5c3c22 }),
     };
+    const names = Object.keys(outMats);
+    for (let i = 0; i < names.length; i++) {
+      if (RA.installShadowSoft) RA.installShadowSoft(outMats[names[i]]);
+    }
+    return outMats;
+  };
+
+  RA.weather = {
+    time: { value: 0 },
+    on: { value: 0 },
+    wind: { value: new THREE.Vector2(0.92, 0.28) },
   };
 
   RA.makeSky = function (kind) {
@@ -243,6 +256,8 @@ window.RA = window.RA || {};
         kind: { value: kind === "carrier" ? 3 : kind === "warehouse" ? 2 : kind === "aether" ? 1 : 0 },
         invProjView: { value: new THREE.Matrix4() },
         resolution: { value: new THREE.Vector2(1, 1) },
+        uTime: RA.weather.time,
+        uWind: RA.weather.wind,
       },
       vertexShader: `
         void main() {
@@ -253,6 +268,19 @@ window.RA = window.RA || {};
         uniform float kind;
         uniform mat4 invProjView;
         uniform vec2 resolution;
+        uniform float uTime;
+        uniform vec2 uWind;
+        float raHash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+        float raNoise(vec2 p) {
+          vec2 i = floor(p);
+          vec2 f = fract(p);
+          f = f * f * (3.0 - 2.0 * f);
+          float a = raHash(i);
+          float b = raHash(i + vec2(1.0, 0.0));
+          float c = raHash(i + vec2(0.0, 1.0));
+          float d = raHash(i + vec2(1.0, 1.0));
+          return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
+        }
         void main() {
           vec2 ndc = (gl_FragCoord.xy / resolution) * 2.0 - 1.0;
           vec4 far = invProjView * vec4(ndc, 1.0, 1.0);
@@ -285,6 +313,11 @@ window.RA = window.RA || {};
             col = mix(col, zenith, smoothstep(0.62, 1.0, h));
             float sun = pow(max(dot(dir, normalize(vec3(0.45, 0.15, 0.7))), 0.0), 64.0);
             col += vec3(1.0, 0.74, 0.38) * sun;
+            vec2 cuv = dir.xz / max(dir.y, 0.18) * 0.22 + uWind * uTime * 0.015;
+            float cl = raNoise(cuv) * 0.55 + raNoise(cuv * 2.05) * 0.3 + raNoise(cuv * 4.1) * 0.15;
+            cl = smoothstep(0.48, 0.78, cl) * smoothstep(0.06, 0.32, dir.y);
+            cl *= 1.0 - sun;
+            col = mix(col, vec3(1.0, 0.78, 0.58), cl * 0.82);
           } else {
             vec3 low = vec3(0.18, 0.07, 0.03);
             vec3 high = vec3(0.03, 0.035, 0.05);
@@ -302,7 +335,88 @@ window.RA = window.RA || {};
       mat.uniforms.invProjView.value.multiplyMatrices(camera.matrixWorld, camera.projectionMatrixInverse);
       const size = renderer.getDrawingBufferSize(mat.uniforms.resolution.value);
       if (size.x < 1 || size.y < 1) mat.uniforms.resolution.value.set(1, 1);
+      RA.weather.time.value = performance.now() * 0.001;
+      RA.weather.on.value = kind === "aether" ? 1 : 0;
     };
+    return mesh;
+  };
+
+  // Dust streaks for an open sky. They do not push the player.
+  RA.makeWeather = function () {
+    const wind = RA.weather.wind.value;
+    const w = new THREE.Vector3(wind.x, 0, wind.y).normalize();
+    const side = new THREE.Vector3(-w.z, 0, w.x);
+    const count = 42;
+    const positions = new Float32Array(count * 18);
+    const seeds = new Float32Array(count * 6);
+    let v = 0;
+    for (let i = 0; i < count; i++) {
+      const seed = Math.random();
+      const origin = new THREE.Vector3((Math.random() - 0.5) * 50, 0.45 + Math.random() * 2.8, (Math.random() - 0.5) * 38);
+      const len = 1.2 + Math.random() * 1.5;
+      const half = 0.02 + Math.random() * 0.018;
+      const a = origin.clone().addScaledVector(side, half);
+      const b = origin.clone().addScaledVector(side, -half);
+      const c = b.clone().addScaledVector(w, len);
+      const d = a.clone().addScaledVector(w, len);
+      c.y += 0.05;
+      d.y += 0.05;
+      const tris = [a, b, d, b, c, d];
+      for (let k = 0; k < 6; k++) {
+        positions[v * 3] = tris[k].x;
+        positions[v * 3 + 1] = tris[k].y;
+        positions[v * 3 + 2] = tris[k].z;
+        seeds[v] = seed;
+        v++;
+      }
+    }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute("position", new THREE.BufferAttribute(positions, 3));
+    geo.setAttribute("aSeed", new THREE.BufferAttribute(seeds, 1));
+    const mat = new THREE.ShaderMaterial({
+      transparent: true,
+      depthWrite: false,
+      uniforms: {
+        uTime: RA.weather.time,
+        uWind: RA.weather.wind,
+      },
+      vertexShader: `
+        attribute float aSeed;
+        uniform float uTime;
+        uniform vec2 uWind;
+        varying float vDist;
+        void main() {
+          vec3 p = position;
+          vec2 dir = normalize(uWind);
+          vec2 across = vec2(-dir.y, dir.x);
+          vec2 xz = vec2(p.x, p.z);
+          float s = dot(xz, dir);
+          float t = dot(xz, across);
+          s += fract(aSeed + uTime * 0.02) * 72.0;
+          s = mod(s + 36.0, 72.0) - 36.0;
+          xz = dir * s + across * t;
+          p.x = xz.x;
+          p.z = xz.y;
+          p.y += sin(uTime * 0.8 + aSeed * 14.0) * 0.1;
+          vec4 mv = modelViewMatrix * vec4(p, 1.0);
+          vDist = length(mv.xyz);
+          gl_Position = projectionMatrix * mv;
+        }
+      `,
+      fragmentShader: `
+        varying float vDist;
+        void main() {
+          float a = 0.26 * smoothstep(46.0, 12.0, vDist);
+          gl_FragColor = vec4(1.0, 0.84, 0.64, a);
+        }
+      `,
+    });
+    const mesh = new THREE.Mesh(geo, mat);
+    mesh.frustumCulled = false;
+    mesh.castShadow = false;
+    mesh.receiveShadow = false;
+    mesh.raycast = function () {};
+    mesh.renderOrder = 2;
     return mesh;
   };
 })(window.RA);
