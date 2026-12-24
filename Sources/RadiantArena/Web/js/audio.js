@@ -285,6 +285,42 @@ window.RA = window.RA || {};
           ["Eb3", "G3", "Bb3"],
         ]),
       },
+      mire: {
+        id: "mire",
+        bpm: 76,
+        level: 0.8,
+        cutoff: 1800,
+        melWave: "sine",
+        melHold: 2.6,
+        melPeak: 0.05,
+        bassWave: "sine",
+        bassHold: 2.4,
+        bassPeak: 0.08,
+        padHold: 8.2,
+        padPeak: 0.035,
+        pulseEvery: 4,
+        pulsePeak: 0.03,
+        melody: eighths(
+          "A4 . C5 . E5 . D5 C5 | A4 . G4 . E4 . D4 C4 | D4 . F4 . A4 . G4 E4 | C4 . E4 . G4 . E4 C4 | " +
+          "A4 . C5 . E5 . C5 A4 | G4 . B4 . D5 . B4 G4 | E4 . G4 . A4 . G4 E4 | A4 . E4 . C4 . A3 .",
+          BARS
+        ),
+        bass: eighths(
+          "A2 . E2 . A2 . E2 . | A2 . E2 . A2 . G2 E2 | D2 . A2 . D2 . A2 . | C2 . G2 . C2 . G2 . | " +
+          "A2 . E2 . A2 . C3 . | G2 . D2 . G2 . D2 . | E2 . B2 . E2 . G2 . | A2 . E2 . A2 . A2 .",
+          BARS
+        ),
+        chords: chordMidi([
+          ["A3", "C4", "E4"],
+          ["A3", "C4", "E4"],
+          ["D3", "F3", "A3"],
+          ["C3", "E3", "G3"],
+          ["A3", "C4", "E4"],
+          ["G3", "B3", "D4"],
+          ["E3", "G3", "B3"],
+          ["A3", "C4", "E4"],
+        ]),
+      },
     };
 
     let music = null;
@@ -558,7 +594,9 @@ window.RA = window.RA || {};
         startScore.call(this, SCORES.menu);
       },
       musicMatch(mapId) {
-        const score = SCORES[mapId] || SCORES.foundry;
+        const custom = RA.customMaps && RA.customMaps[mapId];
+        const sky = custom && RA.THEMES && RA.THEMES[custom.theme] ? RA.THEMES[custom.theme].sky : mapId;
+        const score = SCORES[sky] || (sky === "aether-night" ? SCORES.aether : SCORES.foundry);
         if (!musicWanted) { stopBed(music, 0.25); music = null; return; }
         if (music && music.id === score.id) music.alive = false;
         startScore.call(this, score);

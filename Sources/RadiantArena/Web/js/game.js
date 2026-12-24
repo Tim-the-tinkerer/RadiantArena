@@ -1296,6 +1296,7 @@ window.RA = window.RA || {};
     if (kind === "explode") return "BLAST";
     if (kind === "fall") return "FALL";
     if (kind === "lava") return "LAVA";
+    if (kind === "bog") return "BOG";
     if (kind === "core") return "CORE";
     if (kind === "vent") return "VENT";
     if (kind === "void") return "VOID";
@@ -1376,6 +1377,7 @@ window.RA = window.RA || {};
   function deathWho(atk, kind, self) {
     if (atk && atk !== self) return atk.name;
     if (kind === "lava") return "THE PIT";
+    if (kind === "bog") return "THE BOG";
     if (atk === self) return "YOURSELF";
     if (kind === "core") return "THE CORE";
     if (kind === "vent") return "THE FIELD";
@@ -1390,6 +1392,7 @@ window.RA = window.RA || {};
   function feedKiller(attacker, target, kind) {
     if (attacker && attacker !== target) return attacker.name;
     if (kind === "lava") return "THE PIT";
+    if (kind === "bog") return "THE BOG";
     if (attacker === target) return attacker.name;
     return "THE ARENA";
   }
@@ -2085,7 +2088,10 @@ window.RA = window.RA || {};
       player.justLanded = false;
       if (fall < -20) hurt(player, (-fall - 20) * 4, player, "fall");
     }
-    if (player.inLava) hurt(player, 28 * dt, player, "lava");
+    if (player.inLava) {
+      const bog = player.lavaKind === "bog" || world.hazard === "bog";
+      hurt(player, (bog ? 140 : 28) * dt, player, bog ? "bog" : "lava");
+    }
     if (player.fell) kill(player, null, "void");
 
     const w = RA.weaponById[player.weapon];
@@ -2130,7 +2136,10 @@ window.RA = window.RA || {};
       if (!a.isPlayer) {
         RA.updateBot(a, dt, world, actors, settings.skill, tryFire, settings.mut);
         RA.moveActor(a, dt, world);
-        if (a.inLava) hurt(a, 28 * dt, a, "lava");
+        if (a.inLava) {
+          const bog = a.lavaKind === "bog" || world.hazard === "bog";
+          hurt(a, (bog ? 140 : 28) * dt, a, bog ? "bog" : "lava");
+        }
         if (a.fell) kill(a, null, "void");
         if (a.marine) {
           a.marine.root.position.copy(a.pos);
@@ -2333,7 +2342,7 @@ window.RA = window.RA || {};
       if (RA.forge) RA.forge.frame(dt);
     } else if (state === "menu" && world) {
       const t = clock.elapsedTime * 0.18;
-      if (world.id === "aether") {
+      if (world.id === "aether" || world.id === "aether-night") {
         camera.position.set(Math.cos(t) * 26, 13, Math.sin(t) * 26);
         camera.lookAt(0, 6, 0);
       } else if (world.id === "warehouse") {
@@ -2342,6 +2351,9 @@ window.RA = window.RA || {};
       } else if (world.id === "carrier") {
         camera.position.set(Math.cos(t) * 40, 26, Math.sin(t) * 108);
         camera.lookAt(0, 4, 0);
+      } else if (world.id === "mire") {
+        camera.position.set(Math.cos(t) * 42, 18, Math.sin(t) * 42);
+        camera.lookAt(0, 2, 0);
       } else if (world.forgeSpan) {
         const r = world.forgeSpan;
         camera.position.set(Math.cos(t) * r, Math.max(8, r * 0.45), Math.sin(t) * r);
@@ -2544,6 +2556,22 @@ window.RA = window.RA || {};
     $("btn-forge").addEventListener("click", function () {
       if (RA.forge) RA.forge.open();
     });
+    $("btn-add-map").addEventListener("click", function () {
+      if (RA.forge && RA.forge.addMaps()) return;
+      const input = $("add-map-file");
+      if (input) input.click();
+    });
+    $("btn-maps-folder").addEventListener("click", function () {
+      nativeMsg("showMaps");
+    });
+    const addFile = $("add-map-file");
+    if (addFile) {
+      addFile.addEventListener("change", function () {
+        const chosen = addFile.files;
+        addFile.value = "";
+        if (RA.forge) RA.forge.readFiles(chosen, "menu");
+      });
+    }
     $("btn-resume").addEventListener("click", resumePlay);
     $("btn-forfeit").addEventListener("click", leaveArena);
     $("btn-quit").addEventListener("click", quitGame);
@@ -2706,9 +2734,13 @@ window.RA = window.RA || {};
     }
   }
 
+  let lobbyHold = "";
+
   function leaveArena() {
     paused = false;
     state = "menu";
+    if (lobbyHold && RA.forge && RA.forge.published && !RA.forge.published(settings.map)) settings.map = lobbyHold;
+    lobbyHold = "";
     if (charging) { audio.chargeStop(); charging = false; }
     $("pause").classList.add("hidden");
     $("results").classList.add("hidden");
@@ -2730,12 +2762,16 @@ window.RA = window.RA || {};
     }
     closeDeath();
     clearHitUi();
+    refreshMapButtons();
+    syncMapCard();
     loadPreview();
     audio.musicMenu();
   }
 
   function onKey(k, down) {
     if (!k) return;
+    const choice = $("map-choice");
+    if (choice && !choice.classList.contains("hidden")) return;
     if (state === "forge") return;
     if (k === "escape" && down && state === "menu" && settingsOpen()) {
       closeSettings();
@@ -2832,6 +2868,7 @@ window.RA = window.RA || {};
         loadPreview();
       },
       play: function (id) {
+        if (!RA.forge.published(id)) lobbyHold = settings.map;
         settings.map = id;
         refreshMapButtons();
         syncMapCard();

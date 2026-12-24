@@ -48,6 +48,10 @@ window.RA = window.RA || {};
     trim: "#1c2430",
     black: "#0b0d12",
     wood: "#8a5a32",
+    peat: "#5a4630",
+    bog: "#1c4a42",
+    leaf: "#2f7a42",
+    reed: "#4e7a45",
     glass: "#6aa8c8",
     cyan: "#5ce8ff",
     orange: "#ff7a30",
@@ -60,6 +64,12 @@ window.RA = window.RA || {};
     hoist: "#4a5966",
     core: "#ff7a30",
     field: "#5ce8ff",
+    tree: "#2f7a42",
+    reed: "#4e7a45",
+    lily: "#3d8a4a",
+    tuft: "#6a9a52",
+    hummock: "#5a4630",
+    boards: "#8a5a32",
   };
   const ITEM_LABEL = {
     health: "HEALTH", vial: "VIAL", mega: "MEGA", armor: "ARMOR", ammo: "AMMO",
@@ -73,6 +83,8 @@ window.RA = window.RA || {};
 
   let host = null;
   let open = false;
+  let choosing = false;
+  let choiceDone = null;
   let lib = [];
   let doc = null;
   let tool = "look";
@@ -210,11 +222,19 @@ window.RA = window.RA || {};
     }
   }
 
-  function persist() {
+  function persist(writeFiles) {
     try {
       localStorage.setItem(KEY, JSON.stringify({ maps: lib }));
     } catch (err) {
       setStatus("This Mac could not store the map. Use SAVE A COPY.");
+    }
+    if (writeFiles !== false) {
+      const files = [];
+      lib.forEach(function (m) {
+        if (!m.file || !m.folder) return;
+        files.push({ name: m.file, folder: m.folder, json: JSON.stringify(m, null, 2) });
+      });
+      if (files.length) nativePost({ type: "writeMaps", files: files });
     }
     lib.forEach(RA.registerCustom);
     if (host) host.refreshMaps();
@@ -1046,6 +1066,9 @@ window.RA = window.RA || {};
     }
     disarmDelete();
     const id = doc.id;
+    const file = doc.file;
+    const folder = doc.folder;
+    if (file) nativePost({ type: "deleteMap", file: file, folder: folder || "documents" });
     const wasLobby = host.mapId() === id;
     lib = lib.filter(function (m) { return m.id !== id; });
     delete RA.customMaps[id];
@@ -1075,6 +1098,9 @@ window.RA = window.RA || {};
     if (!copy) return;
     copy.id = newId();
     copy.title = cleanTitle(doc.title + " COPY");
+    copy.file = "";
+    copy.folder = "";
+    copy.origin = "";
     addMap(copy);
   }
 
@@ -1086,6 +1112,29 @@ window.RA = window.RA || {};
       }
     } catch (err) { /* browser */ }
     return false;
+  }
+
+  function saveToFolder() {
+    if (!doc) return;
+    if (!doc.boxes.length) {
+      setStatus("Paint a floor before you save.");
+      return;
+    }
+    const first = !doc.file || doc.folder !== "documents";
+    if (first) {
+      doc.file = uniqueFile(fileFromTitle(doc.title), doc);
+      doc.folder = "documents";
+      if (!doc.origin) doc.origin = doc.id;
+      const nextId = takeFileId(doc.file, doc.folder);
+      if (nextId && nextId !== doc.id) {
+        delete RA.customMaps[doc.id];
+        delete RA.MAP_INFO[doc.id];
+        delete RA.FLAG_HOMES[doc.id];
+        doc.id = nextId;
+      }
+    }
+    persist();
+    setStatus("Saved " + doc.title + " in Documents.");
   }
 
   function exportMap() {
@@ -1108,35 +1157,344 @@ window.RA = window.RA || {};
     setStatus("A copy was saved. If no file appeared, the map text is on the clipboard.");
   }
 
-  function ingestText(text) {
-    let raw;
-    try { raw = JSON.parse(text); } catch (err) {
-      setStatus("That file is not a forge map.");
-      return;
-    }
-    const map = RA.normalizeForgeMap(raw);
-    if (!map || !map.boxes) {
-      setStatus("That file is not a forge map.");
-      return;
-    }
-    if (lib.some(function (m) { return m.id === map.id; })) map.id = newId();
-    addMap(map);
-    setStatus("Loaded " + map.title + ".");
+  function mapFileName(name) {
+    const base = String(name || "").split(/[/\\]/).pop();
+    return /^[A-Za-z0-9][A-Za-z0-9._-]{0,80}\.json$/.test(base) ? base : "";
   }
 
-  function ingest64(b64) {
-    try {
-      const bin = atob(b64);
-      const bytes = new Uint8Array(bin.length);
-      for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
-      ingestText(new TextDecoder().decode(bytes));
-    } catch (err) {
-      setStatus("That file could not be read.");
+  function idFromFile(name) {
+    const stem = String(name || "").replace(/\.json$/i, "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 40);
+    const id = "forge-" + stem;
+    return /^forge-[a-z0-9-]{4,48}$/.test(id) ? id : "";
+  }
+
+  function titleTaken(title, except) {
+    return lib.some(function (m) { return m !== except && m.title === title; });
+  }
+
+  function spareId(name) {
+    const alt = idFromFile(name);
+    if (alt && !lib.some(function (m) { return m.id === alt; })) return alt;
+    let id = "";
+    for (let n = 0; n < 8; n++) {
+      id = newId();
+      if (!lib.some(function (m) { return m.id === id; })) return id;
     }
+    return "";
+  }
+
+  function knownFolder(folder) {
+    return folder === "documents" ? folder : "";
+  }
+
+  function cleanFile(name) {
+    const base = String(name || "").split(/[/\\]/).pop();
+    if (mapFileName(base)) return base;
+    const stem = base.replace(/\.json$/i, "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 48);
+    return (stem || "map") + ".json";
+  }
+
+  function fileFromTitle(title) {
+    const stem = String(title || "map").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 48);
+    return (stem || "map") + ".json";
+  }
+
+  function fileTaken(name, except) {
+    return lib.some(function (m) { return m !== except && m.file === name; });
+  }
+
+  function uniqueFile(name, except) {
+    const file = cleanFile(name);
+    if (!fileTaken(file, except)) return file;
+    const stem = file.replace(/\.json$/i, "");
+    for (let n = 2; n < 40; n++) {
+      const next = (stem + "-" + n).slice(0, 60) + ".json";
+      if (mapFileName(next) && !fileTaken(next, except)) return next;
+    }
+    return "map-" + Date.now().toString(36) + ".json";
+  }
+
+  function published(id) {
+    return lib.some(function (m) { return m.id === id && m.file && m.folder === "documents"; });
+  }
+
+  function takeFileId(name, folder) {
+    const guesses = [idFromFile(name)];
+    if (folder) guesses.push(idFromFile(folder + "-" + String(name || "").replace(/\.json$/i, "")));
+    for (let g = 0; g < guesses.length; g++) {
+      const id = guesses[g];
+      if (id && !lib.some(function (m) { return m.id === id; })) return id;
+    }
+    return spareId(name);
+  }
+
+  function distinctTitle(map, name) {
+    if (!titleTaken(map.title, map)) return map.title;
+    const stem = String(name || "").toUpperCase();
+    if (stem.indexOf("NIGHT") >= 0 && map.title.indexOf("NIGHT") < 0) {
+      const night = cleanTitle(map.title + " NIGHT");
+      if (!titleTaken(night, map)) return night;
+    }
+    if (stem.indexOf("DAY") >= 0 && map.title.indexOf("DAY") < 0) {
+      const day = cleanTitle(map.title + " DAY");
+      if (!titleTaken(day, map)) return day;
+    }
+    return spareTitle(map, name);
+  }
+
+  function spareTitle(map, name) {
+    if (!titleTaken(map.title, map)) return map.title;
+    const stem = String(name || "").replace(/\.json$/i, "").replace(/[^A-Za-z0-9]+/g, " ").replace(/\s+/g, " ").trim();
+    const named = cleanTitle(stem);
+    if (named && named !== "CUSTOM" && !titleTaken(named, map)) return named;
+    const base = String(map.title || "CUSTOM").replace(/ \d+$/, "");
+    for (let n = 2; n < 20; n++) {
+      const next = cleanTitle(base + " " + n);
+      if (!titleTaken(next, map)) return next;
+    }
+    return cleanTitle(base + " COPY");
+  }
+
+  function bindChoice() {
+    const root = document.getElementById("map-choice");
+    if (!root || root.dataset.bound) return;
+    root.dataset.bound = "1";
+    document.getElementById("map-choice-replace").addEventListener("click", function () { finishChoice("replace"); });
+    document.getElementById("map-choice-both").addEventListener("click", function () { finishChoice("both"); });
+    document.getElementById("map-choice-skip").addEventListener("click", function () { finishChoice("skip"); });
+    window.addEventListener("keydown", function (ev) {
+      if (!choiceDone) return;
+      ev.preventDefault();
+      ev.stopPropagation();
+      if (ev.key === "Escape") finishChoice("skip");
+    }, true);
+  }
+
+  function finishChoice(kind) {
+    const done = choiceDone;
+    choiceDone = null;
+    choosing = false;
+    const root = document.getElementById("map-choice");
+    if (root) root.classList.add("hidden");
+    if (done) done(kind);
+  }
+
+  function askRevision(prior, map, name, done) {
+    bindChoice();
+    const root = document.getElementById("map-choice");
+    const body = document.getElementById("map-choice-body");
+    const both = document.getElementById("map-choice-both");
+    if (!root || !body) { done("skip"); return; }
+    const file = String(name || "this file").split(/[/\\]/).pop();
+    const slot = prior.title + (prior.file ? " (" + prior.file + ")" : "");
+    body.textContent = slot + " is already in the list. " + file + " uses that same map id. Replace plays this file in that slot. Keep both lists them as two maps.";
+    if (both) both.disabled = lib.length >= 24;
+    choosing = true;
+    choiceDone = done;
+    root.classList.remove("hidden");
+  }
+
+  function mapOrigin(map) {
+    return (map && (map.origin || map.id)) || "";
+  }
+
+  function findPrior(map, name) {
+    const origin = mapOrigin(map);
+    const file = cleanFile(name);
+    const hits = lib.filter(function (m) {
+      return mapOrigin(m) === origin || (file && m.file === file);
+    });
+    if (!hits.length) return null;
+    for (let i = 0; i < hits.length; i++) if (hits[i].file === file) return hits[i];
+    for (let i = 0; i < hits.length; i++) if (hits[i].theme === map.theme) return hits[i];
+    return hits[0];
+  }
+
+  function readFileMap(item) {
+    let raw;
+    try { raw = JSON.parse(item.text); } catch (err) { return null; }
+    const embedded = String((raw && raw.id) || "");
+    const map = RA.normalizeForgeMap(raw);
+    if (!map || !map.boxes || !map.boxes.length) return null;
+    if (!map.origin && /^forge-[a-z0-9-]{4,48}$/.test(embedded)) map.origin = embedded;
+    if (!map.origin) map.origin = map.id;
+    map.file = cleanFile(item.name);
+    map.folder = knownFolder(item.folder) || "documents";
+    return map;
+  }
+
+  function dropMissing(ids) {
+    for (let i = 0; i < ids.length; i++) {
+      const id = ids[i];
+      if (lib.some(function (m) { return m.id === id; })) continue;
+      delete RA.customMaps[id];
+      delete RA.MAP_INFO[id];
+      delete RA.FLAG_HOMES[id];
+    }
+  }
+
+  // Every map file is its own lobby entry. A shared id does not drop one.
+  function adoptDisk(items) {
+    const incoming = [];
+    (items || []).forEach(function (item) {
+      const map = readFileMap(item);
+      if (map) incoming.push(map);
+    });
+    incoming.sort(function (a, b) { return a.file < b.file ? -1 : a.file > b.file ? 1 : 0; });
+    const origins = {};
+    incoming.forEach(function (m) { origins[mapOrigin(m)] = 1; });
+    const oldIds = lib.map(function (m) { return m.id; });
+    lib = lib.filter(function (m) {
+      if (m.file) return false;
+      if (origins[mapOrigin(m)]) return false;
+      return true;
+    });
+    incoming.forEach(function (map) {
+      if (lib.length >= 24) return;
+      map.id = takeFileId(map.file, map.folder);
+      map.title = distinctTitle(map, map.file);
+      lib.push(map);
+    });
+    dropMissing(oldIds);
+    persist(false);
+  }
+
+  function applyReplace(prior, map) {
+    const id = prior.id;
+    const file = prior.file;
+    const folder = prior.folder;
+    const origin = mapOrigin(prior) || mapOrigin(map);
+    const keys = Object.keys(prior);
+    for (let i = 0; i < keys.length; i++) delete prior[keys[i]];
+    const incoming = Object.keys(map);
+    for (let i = 0; i < incoming.length; i++) prior[incoming[i]] = map[incoming[i]];
+    prior.id = id;
+    prior.file = file;
+    prior.folder = folder || "documents";
+    prior.origin = origin;
+    prior.title = distinctTitle(prior, prior.file || map.file);
+  }
+
+  function applyKeepBoth(map, name) {
+    if (lib.length >= 24) return null;
+    map.origin = mapOrigin(map);
+    map.file = uniqueFile(name);
+    map.folder = "documents";
+    map.id = takeFileId(map.file, map.folder);
+    if (!map.id) return null;
+    map.title = distinctTitle(map, map.file);
+    lib.push(map);
+    return map;
+  }
+
+  function placeNew(map, name) {
+    if (lib.length >= 24) return null;
+    map.origin = mapOrigin(map);
+    map.file = uniqueFile(name);
+    map.folder = "documents";
+    map.id = takeFileId(map.file, map.folder);
+    if (!map.id) return null;
+    map.title = distinctTitle(map, map.file);
+    lib.push(map);
+    return map;
+  }
+
+  function installTexts(items, focus) {
+    if (focus !== "menu" && focus !== "forge") {
+      adoptDisk(items);
+      return;
+    }
+    const list = items || [];
+    let rejected = 0;
+    let skipped = 0;
+    let index = 0;
+    let play = null;
+
+    function finish() {
+      if (!play) {
+        setStatus(rejected && !skipped ? "That file is not a forge map." : "Left the map that was already in the list.");
+        return;
+      }
+      persist();
+      if (focus === "menu" && host) host.setMap(play.id);
+      if (focus === "forge" || open) {
+        doc = play;
+        selected = null;
+        undo = [];
+        redo = [];
+        if (open) {
+          fillForm();
+          frameMap();
+          rebuild();
+        }
+      }
+      setStatus("Playing " + play.title + ".");
+    }
+
+    function step() {
+      if (index >= list.length) { finish(); return; }
+      const item = list[index];
+      index += 1;
+      const map = readFileMap(item);
+      if (!map) { rejected++; step(); return; }
+      const prior = findPrior(map, item.name);
+      if (!prior) {
+        const placed = placeNew(map, item.name);
+        if (placed) play = placed;
+        else rejected++;
+        step();
+        return;
+      }
+      askRevision(prior, map, item.name, function (kind) {
+        if (kind === "replace") {
+          applyReplace(prior, map);
+          play = prior;
+        } else if (kind === "both") {
+          const kept = applyKeepBoth(map, item.name);
+          if (kept) play = kept;
+          else skipped++;
+        } else skipped++;
+        step();
+      });
+    }
+
+    step();
+  }
+
+  function decode64(b64) {
+    const bin = atob(b64);
+    const bytes = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+    return new TextDecoder().decode(bytes);
+  }
+
+  function install64(list, focus) {
+    const items = [];
+    (list || []).forEach(function (row) {
+      if (!row || !row.b64) return;
+      try { items.push({ name: row.name || "", folder: row.folder || "", text: decode64(row.b64) }); } catch (err) { /* skip */ }
+    });
+    installTexts(items, focus || "boot");
+  }
+
+  function readFiles(files, focus) {
+    const list = files ? Array.prototype.slice.call(files) : [];
+    if (!list.length) return;
+    let left = list.length;
+    const items = [];
+    list.forEach(function (f) {
+      const reader = new FileReader();
+      reader.onload = function () {
+        items.push({ name: f.name, text: String(reader.result || "") });
+        left -= 1;
+        if (left === 0) installTexts(items, focus);
+      };
+      reader.readAsText(f);
+    });
   }
 
   function openCopy() {
-    if (nativePost({ type: "openMap" })) return;
+    if (nativePost({ type: "addMaps", focus: "forge" })) return;
     const input = byId("forge-file");
     if (input) input.click();
   }
@@ -1356,7 +1714,7 @@ window.RA = window.RA || {};
     }
     if (tool === "machine") {
       const props = listFor("prop");
-      if (!roomFor(props, 24, "machines")) return;
+      if (!roomFor(props, 64, "pieces")) return;
       const kind = propType;
       const face = aim;
       mutate(function () { props.push({ kind: kind, x: x, y: levelY, z: z, aim: face }); });
@@ -1872,6 +2230,10 @@ window.RA = window.RA || {};
   }
 
   function onKeyDown(ev) {
+    if (choosing) {
+      ev.preventDefault();
+      return;
+    }
     if (!open) return;
     if (typing(ev)) {
       if (ev.key === "Escape") ev.target.blur();
@@ -2118,7 +2480,7 @@ window.RA = window.RA || {};
     RA.FORGE_MATS.forEach(function (name) {
       const b = btn("swatch", "");
       b.dataset.mat = name;
-      b.title = name === "darkSteel" ? "DARK STEEL" : name === "tealMetal" ? "TEAL" : name.toUpperCase();
+      b.title = name === "darkSteel" ? "DARK STEEL" : name === "tealMetal" ? "TEAL" : name === "peat" ? "PEAT" : name === "bog" ? "BOG" : name.toUpperCase();
       b.style.background = MAT_COLOR[name];
       b.addEventListener("click", function () {
         matName = name;
@@ -2206,7 +2568,7 @@ window.RA = window.RA || {};
 
     left.appendChild(el("div", "forge-k", "MACHINE"));
     const machines = el("div", "forge-items");
-    (RA.FORGE_PROPS || []).forEach(function (spec) {
+    (RA.FORGE_PROPS || []).filter(function (spec) { return !spec.scenery; }).forEach(function (spec) {
       const b = btn("forge-item", "");
       const chip = el("span", "forge-chip");
       chip.style.background = PROP_COLOR[spec.id] || "#9fd7ff";
@@ -2228,6 +2590,30 @@ window.RA = window.RA || {};
       machineButtons.push(b);
     });
     left.appendChild(machines);
+    left.appendChild(el("div", "forge-k", "MIRE"));
+    const scenery = el("div", "forge-items");
+    (RA.FORGE_PROPS || []).filter(function (spec) { return spec.scenery; }).forEach(function (spec) {
+      const b = btn("forge-item", "");
+      const chip = el("span", "forge-chip");
+      chip.style.background = PROP_COLOR[spec.id] || "#9fd7ff";
+      b.appendChild(chip);
+      b.appendChild(document.createTextNode(spec.label));
+      b.dataset.machine = spec.id;
+      b.title = spec.note;
+      b.addEventListener("click", function () {
+        propType = spec.id;
+        markChoice(machineButtons, "machine", propType);
+        const obj = piece(selected);
+        if (obj && selected.kind === "prop" && obj.kind !== spec.id) mutate(function () { obj.kind = spec.id; });
+        else setTool("machine");
+        if (hoverPoint && tool === "machine") showCommitAt(hoverPoint);
+        updatePanel();
+        setStatus(spec.label + ". " + spec.note);
+      });
+      scenery.appendChild(b);
+      machineButtons.push(b);
+    });
+    left.appendChild(scenery);
     const machineKeys = el("div", "forge-keys");
     (RA.FORGE_PROPS || []).forEach(function (spec) {
       machineKeys.appendChild(keyRow(PROP_COLOR[spec.id] || "#9fd7ff", spec.label, spec.note));
@@ -2285,8 +2671,8 @@ window.RA = window.RA || {};
 
     right.appendChild(el("div", "forge-k", "LOOK"));
     const themes = el("div", "forge-row");
-    ["foundry", "aether", "warehouse", "carrier"].forEach(function (name) {
-      const b = btn("", name.toUpperCase());
+    ["foundry", "aether", "aether-night", "warehouse", "carrier", "mire"].forEach(function (name) {
+      const b = btn("", name === "aether-night" ? "NIGHT" : name.toUpperCase());
       b.dataset.theme = name;
       b.addEventListener("click", function () {
         if (!doc || doc.theme === name) return;
@@ -2372,10 +2758,13 @@ window.RA = window.RA || {};
     fileRow.appendChild(delBtn);
     right.appendChild(fileRow);
     const ioRow = el("div", "forge-row");
+    const keepB = btn("", "SAVE");
     const saveB = btn("", "SAVE A COPY");
     const loadB = btn("", "LOAD A COPY");
+    keepB.addEventListener("click", saveToFolder);
     saveB.addEventListener("click", exportMap);
     loadB.addEventListener("click", openCopy);
+    ioRow.appendChild(keepB);
     ioRow.appendChild(saveB);
     ioRow.appendChild(loadB);
     right.appendChild(ioRow);
@@ -2383,14 +2772,12 @@ window.RA = window.RA || {};
     file.id = "forge-file";
     file.type = "file";
     file.accept = "application/json,.json";
+    file.multiple = true;
     file.className = "forge-file";
     file.addEventListener("change", function () {
-      const f = file.files && file.files[0];
+      const chosen = file.files;
       file.value = "";
-      if (!f) return;
-      const reader = new FileReader();
-      reader.onload = function () { ingestText(String(reader.result || "")); };
-      reader.readAsText(f);
+      readFiles(chosen, "forge");
     });
     right.appendChild(file);
 
@@ -2503,11 +2890,17 @@ window.RA = window.RA || {};
       makeHelpers();
       bindPointers();
       host.refreshMaps();
+      nativePost({ type: "listMaps" });
     },
     open: openForge,
     frame: frame,
-    list: function () { return lib.slice(); },
-    ingest64: ingest64,
+    list: function () {
+      return lib.filter(function (m) { return m.file && m.folder === "documents"; });
+    },
+    published: published,
+    addMaps: function () { return nativePost({ type: "addMaps", focus: "menu" }); },
+    readFiles: readFiles,
+    install64: install64,
     label: labelOf,
   };
 })(window.RA);

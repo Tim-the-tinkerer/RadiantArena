@@ -5,6 +5,33 @@ All notable changes to **Radiant Arena** are documented here.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project aims to follow [Semantic Versioning](https://semver.org/).
 
+## [1.3.19] - 2026-12-24
+
+### Added
+
+- Custom maps live in Documents/Radiant Arena Maps. MAPS FOLDER opens that folder. Drop a forge file there and it shows up in the map menu
+
+### Changed
+
+- SAVE in Map Forge writes the map into that folder, and then it appears in the map menu. Until then it stays in the forge. PLAY THIS MAP still starts a match
+
+### Fixed
+
+- Each map file stays in the list, even when two exports share a map id. A newer file asks Replace or Keep Both, and Replace plays that file in that slot
+- Maps saved by an earlier version are copied once from Application Support into Documents/Radiant Arena Maps. A file already in Documents is left as it is
+
+## [1.3.18] - 2026-12-24
+
+### Added
+
+- ADD MAP on the lobby loads one or more forge map files into the map menu. LOAD A COPY in Map Forge does the same. The maps stay on this Mac. A map plays the music of the sky it uses
+
+## [1.3.17] - 2026-12-24
+
+### Changed
+
+- The insides of the Aether towers are lit. Lamps hang over the stairs and on each landing, in the day fortress and under the moon
+
 ## [1.3.16] - 2026-12-24
 
 ### Added
@@ -13,6 +40,9 @@ and this project aims to follow [Semantic Versioning](https://semver.org/).
 - Corners and the foot of a wall sit in shade. A hanging lamp leaves a bright pool
 - Under a roof the shadow stays light enough to fight in. Carrier's decks stay lit
 - Aether's sky has drifting clouds. Their shadows cross the courts, and dust rides the wind. A map built with the Aether sky gets the same weather
+- DM-Aether Night is the fortress under a full moon. Moonlight lays the shadows, and the tower stairs keep their lamps
+- DM-Mire is a wide forested wetland. Boardwalks cross the bog, trees break the sightlines, and clouds drift over the open sky. Step off the wood and the bog takes you
+- Map Forge can paint peat, bog, leaf, and reed. It can place a tree, cattails, a lily pad, a grass tuft, a peat hummock, or duckboards
 
 ### Fixed
 

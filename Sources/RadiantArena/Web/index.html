@@ -82,6 +82,17 @@
       </div>
     </div>
 
+    <div id="map-choice" class="hidden">
+      <div class="pause-card">
+        <div class="eyebrow">SAME MAP</div>
+        <h2>WHICH ONE</h2>
+        <p id="map-choice-body"></p>
+        <button id="map-choice-replace" type="button">REPLACE</button>
+        <button id="map-choice-both" type="button">KEEP BOTH</button>
+        <button id="map-choice-skip" type="button" class="ghost">SKIP</button>
+      </div>
+    </div>
+
     <div id="results" class="hidden">
       <div class="pause-card">
         <div class="eyebrow">MATCH COMPLETE</div>
@@ -102,8 +113,10 @@
           <select id="map-pick">
             <option value="foundry">DM-FOUNDRY</option>
             <option value="aether">DM-AETHER</option>
+            <option value="aether-night">DM-AETHER NIGHT</option>
             <option value="warehouse">DM-WAREHOUSE</option>
             <option value="carrier">DM-CARRIER</option>
+            <option value="mire">DM-MIRE</option>
           </select>
           <p class="map-blurb" id="map-blurb">Molten channels, catwalks, and a risky center. Close quarters with vertical fights.</p>
         </div>
@@ -141,6 +154,9 @@
 
         <button id="btn-settings" type="button">SETTINGS</button>
         <button id="btn-forge" type="button">MAP FORGE</button>
+        <button id="btn-add-map" type="button">ADD MAP</button>
+        <button id="btn-maps-folder" type="button">MAPS FOLDER</button>
+        <input id="add-map-file" class="forge-file" type="file" accept="application/json,.json" multiple>
         <button id="btn-start" type="button" class="start">ENTER ARENA</button>
         <button id="btn-quit-menu" type="button" class="ghost danger">QUIT GAME</button>
         <p class="hint">WASD move · mouse look · Space jump · double-tap dodge · 1–9 weapons · Tab scores · Esc menu</p>

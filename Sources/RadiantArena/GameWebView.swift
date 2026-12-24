@@ -155,8 +155,25 @@ struct GameWebView: NSViewRepresentable {
                 saveForge(body)
                 return
             }
-            if type == "openMap" {
-                openForgeFile()
+            if type == "openMap" || type == "addMaps" {
+                let focus = (message.body as? [String: Any])?["focus"] as? String ?? "forge"
+                addForgeFiles(focus: focus == "menu" ? "menu" : "forge")
+                return
+            }
+            if type == "listMaps" {
+                publishMaps()
+                return
+            }
+            if type == "deleteMap", let body = message.body as? [String: Any] {
+                deleteForgeFile(body["file"] as? String, folder: body["folder"] as? String)
+                return
+            }
+            if type == "writeMaps", let body = message.body as? [String: Any] {
+                writeForgeFiles(body["files"] as? [[String: Any]] ?? [])
+                return
+            }
+            if type == "showMaps" {
+                revealMaps()
                 return
             }
             switch type {
@@ -187,19 +204,123 @@ struct GameWebView: NSViewRepresentable {
             }
         }
 
-        private func openForgeFile() {
+        // Every player has Documents. Custom maps live in one folder there.
+        private func mapsFolder() -> URL {
+            let url = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
+                .appendingPathComponent("Radiant Arena Maps", isDirectory: true)
+            try? FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
+            return url
+        }
+
+        private func deliverMaps(_ files: [(String, String, Data)], focus: String) {
+            var parts: [String] = []
+            for (name, folder, data) in files where data.count > 0 && data.count < 2_000_000 {
+                let safeName = name.replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: "\"", with: "\\\"")
+                let safeFolder = folder.replacingOccurrences(of: "\"", with: "")
+                parts.append("{\"name\":\"\(safeName)\",\"folder\":\"\(safeFolder)\",\"b64\":\"\(data.base64EncodedString())\"}")
+            }
+            let whereTo = focus == "menu" ? "menu" : (focus == "boot" ? "boot" : "forge")
+            eval("RA.forge&&RA.forge.install64([\(parts.joined(separator: ","))],\"\(whereTo)\")")
+        }
+
+        // 1.3.18 kept imported maps here. Copy them once into Documents.
+        private func legacyMapsDirectory() -> URL {
+            FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+                .appendingPathComponent("Radiant Arena/Maps", isDirectory: true)
+        }
+
+        private func migrationMarker() -> URL {
+            FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+                .appendingPathComponent("Radiant Arena/maps-migrated", isDirectory: false)
+        }
+
+        private func migrateLegacyMaps() {
+            let marker = migrationMarker()
+            if FileManager.default.fileExists(atPath: marker.path) { return }
+            let legacy = legacyMapsDirectory()
+            let destDir = mapsFolder()
+            let urls = (try? FileManager.default.contentsOfDirectory(
+                at: legacy,
+                includingPropertiesForKeys: nil
+            )) ?? []
+            var failed = false
+            for url in urls where url.pathExtension.lowercased() == "json" {
+                let name = url.lastPathComponent
+                guard !name.contains("/"), !name.contains("\\") else { continue }
+                let dest = destDir.appendingPathComponent(name)
+                if FileManager.default.fileExists(atPath: dest.path) { continue }
+                do {
+                    try FileManager.default.copyItem(at: url, to: dest)
+                } catch {
+                    failed = true
+                }
+            }
+            if failed { return }
+            try? FileManager.default.createDirectory(
+                at: marker.deletingLastPathComponent(),
+                withIntermediateDirectories: true
+            )
+            try? Data("1.3.19\n".utf8).write(to: marker, options: .atomic)
+        }
+
+        private func publishMaps() {
+            migrateLegacyMaps()
+            let dir = mapsFolder()
+            let urls = (try? FileManager.default.contentsOfDirectory(
+                at: dir,
+                includingPropertiesForKeys: nil
+            )) ?? []
+            var files: [(String, String, Data)] = []
+            for url in urls where url.pathExtension.lowercased() == "json" {
+                if let data = try? Data(contentsOf: url), data.count > 0, data.count < 2_000_000 {
+                    files.append((url.lastPathComponent, "documents", data))
+                }
+            }
+            files.sort { $0.0.lowercased() < $1.0.lowercased() }
+            deliverMaps(files, focus: "boot")
+        }
+
+        private func revealMaps() {
+            NSWorkspace.shared.open(mapsFolder())
+        }
+
+        private func addForgeFiles(focus: String) {
             guard let window = webView?.window else { return }
             let panel = NSOpenPanel()
             panel.allowedContentTypes = [.json]
             panel.canChooseDirectories = false
-            panel.allowsMultipleSelection = false
-            panel.title = "Load a copy"
+            panel.allowsMultipleSelection = true
+            panel.title = "Add maps"
+            panel.message = "Forge map files. More than one is fine."
+            panel.directoryURL = mapsFolder()
             panel.beginSheetModal(for: window) { response in
-                guard response == .OK, let url = panel.url else { return }
-                guard let data = try? Data(contentsOf: url), data.count < 2_000_000 else { return }
-                let b64 = data.base64EncodedString()
-                self.eval("RA.forge&&RA.forge.ingest64(\"\(b64)\")")
+                guard response == .OK else { return }
+                var saved: [(String, String, Data)] = []
+                for url in panel.urls {
+                    guard let data = try? Data(contentsOf: url), data.count > 0, data.count < 2_000_000 else { continue }
+                    saved.append((url.lastPathComponent, "incoming", data))
+                }
+                self.deliverMaps(saved, focus: focus)
             }
+        }
+
+        private func writeForgeFiles(_ files: [[String: Any]]) {
+            for row in files {
+                guard let name = row["name"] as? String, let json = row["json"] as? String else { continue }
+                let dir = mapsFolder()
+                guard !name.contains("/"), !name.contains("\\"), name.hasSuffix(".json") else { continue }
+                let url = dir.appendingPathComponent(name)
+                guard url.deletingLastPathComponent().standardizedFileURL.path == dir.standardizedFileURL.path else { continue }
+                try? json.write(to: url, atomically: true, encoding: .utf8)
+            }
+        }
+
+        private func deleteForgeFile(_ raw: String?, folder _: String?) {
+            guard let raw, !raw.isEmpty, !raw.contains("/"), !raw.contains("\\"), raw.hasSuffix(".json") else { return }
+            let dir = mapsFolder()
+            let url = dir.appendingPathComponent(raw)
+            guard url.deletingLastPathComponent().standardizedFileURL.path == dir.standardizedFileURL.path else { return }
+            try? FileManager.default.removeItem(at: url)
         }
 
         private func setCapture(_ on: Bool) {

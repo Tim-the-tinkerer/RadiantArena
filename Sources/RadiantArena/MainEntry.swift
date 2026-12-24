@@ -174,8 +174,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     @objc private func showAbout(_ sender: Any?) {
         let info = Bundle.main.infoDictionary
-        let version = info?["CFBundleShortVersionString"] as? String ?? "1.3.16"
-        let build = info?["CFBundleVersion"] as? String ?? "34"
+        let version = info?["CFBundleShortVersionString"] as? String ?? "1.3.19"
+        let build = info?["CFBundleVersion"] as? String ?? "37"
         var options: [NSApplication.AboutPanelOptionKey: Any] = [
             .applicationName: "Radiant Arena",
             .version: version,
@@ -221,7 +221,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         Resume          Esc, P, Enter, or RESUME MATCH
         Main menu       M, or MAIN MENU on the pause screen
         Quit            QUIT GAME on the pause screen or lobby
-        Map Forge       MAP FORGE in the lobby. Grid drag. V drops the roof. O cuts a door. 0 hangs a light on the square.
+        Map Forge       MAP FORGE in the lobby. Grid drag. V drops the roof. O cuts a door. 0 hangs a light on the square. SAVE puts it in Documents and the lobby. PLAY THIS MAP tries it first.
+        Add a map       ADD MAP on the lobby, or LOAD A COPY in the forge. One forge file, or several. The same map id asks Replace or Keep Both.
         Music           Mute music in the lobby or pause menu. Shots stay.
         """
         alert.alertStyle = .informational

@@ -4,7 +4,7 @@ window.RA = window.RA || {};
   function addSky(world, kind) {
     const sky = RA.makeSky(kind);
     world.group.add(sky);
-    if (kind === "aether" && RA.makeWeather) world.group.add(RA.makeWeather());
+    if ((kind === "aether" || kind === "aether-night" || kind === "mire") && RA.makeWeather) world.group.add(RA.makeWeather(kind));
     return sky;
   }
 
@@ -127,8 +127,10 @@ window.RA = window.RA || {};
   RA.FLAG_HOMES = {
     foundry: [[-18, 0, 12], [18, 0, -12]],
     aether: [[-18, 0, 1.4], [18, 0, 1.4]],
+    "aether-night": [[-18, 0, 1.4], [18, 0, 1.4]],
     warehouse: [[-22, 0, -19], [24, 0, -23.2]],
     carrier: [[16, 5.2, 70], [-16, 0, -70]],
+    mire: [[-30, 1, 0], [30, 1, 0]],
   };
 
   RA.MAP_INFO = {
@@ -138,7 +140,11 @@ window.RA = window.RA || {};
     },
     aether: {
       title: "DM-AETHER",
-      blurb: "Twin towers over a sky fortress. Long sightlines for the Ion Rail, tight rooms inside.",
+      blurb: "Twin towers over a sky fortress. Long sightlines for the Ion Rail, tight rooms inside. The stairs and landings are lit.",
+    },
+    "aether-night": {
+      title: "DM-AETHER NIGHT",
+      blurb: "The same fortress under a full moon. Moonlight lays the shadows, and the towers are lit inside.",
     },
     warehouse: {
       title: "DM-WAREHOUSE",
@@ -148,17 +154,23 @@ window.RA = window.RA || {};
       title: "DM-CARRIER",
       blurb: "A carrier underway. Engineering burns around a live core, and the shuttle bay vents to space if the field drops.",
     },
+    mire: {
+      title: "DM-MIRE",
+      blurb: "A wide forested wetland. Boardwalks cross the bog, and the trees break the sightlines. Step off the wood and the water takes you.",
+    },
   };
 
   RA.THEMES = {
     foundry: { sky: "foundry", fog: 0x1a100c, density: 0.009, hemiSky: 0xffc8a0, hemiGround: 0x4a2010, dir: 0xffb070, dirPos: [6, 9.5, 4], killY: -8 },
     aether: { sky: "aether", fog: 0x1a1630, density: 0.008, hemiSky: 0xffd0a0, hemiGround: 0x243050, dir: 0xffd8b0, dirPos: [18, 22, 12], killY: -18 },
+    "aether-night": { sky: "aether-night", fog: 0x070b18, density: 0.01, hemiSky: 0x24365c, hemiGround: 0x10141c, dir: 0xd7e4ff, dirPos: [-8, 26, 10], killY: -18 },
     warehouse: { sky: "warehouse", fog: 0x12141a, density: 0.0065, hemiSky: 0xc5d0dc, hemiGround: 0x3a332c, dir: 0xffe2c4, dirPos: [18, 26, 8], killY: -20 },
     carrier: { sky: "carrier", fog: 0x070b12, density: 0.0042, hemiSky: 0x24344c, hemiGround: 0x0c1016, dir: 0xd5e2f2, dirPos: [10, 22, 16], killY: -12 },
+    mire: { sky: "mire", fog: 0x1a2c26, density: 0.011, hemiSky: 0xc5d6c0, hemiGround: 0x1a2e22, dir: 0xfff0d0, dirPos: [14, 18, 8], killY: -14 },
   };
 
-  RA.FORGE_MATS = ["concrete", "steel", "darkSteel", "rust", "hazard", "grate", "stone", "tealMetal", "trim", "black", "wood", "glass", "cyan", "orange", "gold"];
-  RA.FORGE_DRESS = { glass: true, cyan: true, orange: true, gold: true };
+  RA.FORGE_MATS = ["concrete", "steel", "darkSteel", "rust", "hazard", "grate", "stone", "tealMetal", "trim", "black", "wood", "peat", "bog", "leaf", "reed", "glass", "cyan", "orange", "gold"];
+  RA.FORGE_DRESS = { glass: true, cyan: true, orange: true, gold: true, leaf: true, reed: true, bog: true };
   RA.FORGE_PROPS = [
     { id: "crate", label: "CRATE", note: "A wood box. It stops a walk." },
     { id: "belt", label: "BELT", note: "A roller lane. The crate runs along AIM. It shoves and hits." },
@@ -166,6 +178,12 @@ window.RA = window.RA || {};
     { id: "hoist", label: "HOIST", note: "A deck that rides up. AIM is the knock. The deck stays square to the grid." },
     { id: "core", label: "CORE", note: "Standing in it burns. Falling through it kills." },
     { id: "field", label: "FIELD", note: "A bay door. AIM is the blow. F at the switch, or shoot it." },
+    { id: "tree", label: "TREE", note: "A trunk, roots, and a crown. The trunk stops a walk. The leaves do not.", scenery: true },
+    { id: "reed", label: "REED", note: "Cattails. They do not stop a walk.", scenery: true },
+    { id: "lily", label: "LILY", note: "A pad on the water. It does not stop a walk.", scenery: true },
+    { id: "tuft", label: "TUFT", note: "A clump of grass. It does not stop a walk.", scenery: true },
+    { id: "hummock", label: "HUMMOCK", note: "A low peat mound. It stops a walk.", scenery: true },
+    { id: "boards", label: "BOARDS", note: "Duckboards along AIM, with mud at the sides.", scenery: true },
   ];
   RA.FORGE_ITEMS = ["health", "vial", "mega", "armor", "ammo", "shock", "shard", "rocket", "stinger", "sludge", "rail", "nova"];
   RA.FORGE_ITEM_INFO = {
@@ -479,8 +497,16 @@ window.RA = window.RA || {};
     world.group.add(glass);
   }
 
-  function buildAether(mats) {
-    const world = newWorld("aether", {
+  function buildAether(mats, night) {
+    const world = newWorld(night ? "aether-night" : "aether", night ? {
+      fog: 0x070b18,
+      density: 0.01,
+      hemiSky: 0x24365c,
+      hemiGround: 0x10141c,
+      dir: 0xd7e4ff,
+      dirPos: [-8, 26, 10],
+      killY: -18,
+    } : {
       fog: 0x1a1630,
       density: 0.008,
       hemiSky: 0xffd0a0,
@@ -489,7 +515,7 @@ window.RA = window.RA || {};
       dirPos: [18, 22, 12],
       killY: -18,
     });
-    addSky(world, "aether");
+    addSky(world, night ? "aether-night" : "aether");
 
     addBox(world, mats.stone, -10, -1, -8, 10, 0, 8, { tile: 4 });
     // Side courts stop where the center court and the tower floors already
@@ -548,19 +574,33 @@ window.RA = window.RA || {};
     addStairs(world, mats.stone, 7.7, 0.9, 0, 3, "-x", 1.7, 0.3, 0.53);
     stairWps(world, 7.7, 0.9, 0, 3, "-x", 1.7, 0.3, 0.53);
 
-    const sun = new THREE.PointLight(0xffaa66, 2.2, 36, 2);
-    sun.position.set(20, 14, 16);
-    world.group.add(sun);
+    if (!night) {
+      const sun = new THREE.PointLight(0xffaa66, 2.2, 36, 2);
+      sun.position.set(20, 14, 16);
+      world.group.add(sun);
+    }
 
-    // The shell blocks the sun, so each stair flight gets a short warm fill.
-    // raLive keeps it out of the light map. The map would bake it and the
-    // live light would add it again.
+    // The shell blocks the sun and the moon. A lamp level with a tread misses
+    // the riser, so each flight is lit from above its low end, its middle, and
+    // the opening over the last steps. A ceiling lamp covers the landing.
+    // raLive keeps these out of the light map so the pool is not counted twice.
     [-18, 18].forEach(function (x) {
-      [[3.0, -1.5], [9.0, 1.5]].forEach(function (p) {
-        const fill = new THREE.PointLight(0xffd2ae, 6.5, 10, 2);
-        fill.position.set(x, p[0], p[1]);
+      const towardDoor = -Math.sign(x);
+      [
+        [x - 3.3, 3.45, -2.5, 26, 6.2],
+        [x - 0.35, 5.15, -2.5, 24, 6.2],
+        [x + 2.1, 8.15, -2.6, 22, 5.8],
+        [x + towardDoor * 1.25, 4.95, 0.25, 52, 8.2],
+        [x - 3.3, 9.45, 2.5, 26, 6.2],
+        [x - 0.35, 11.15, 2.5, 24, 6.2],
+        [x + 2.0, 13.05, 2.5, 22, 6.2],
+        [x + towardDoor * 1.25, 10.95, -0.25, 52, 8.2],
+      ].forEach(function (p) {
+        const fill = new THREE.PointLight(0xffe2c2, p[3], p[4], 2);
+        fill.position.set(p[0], p[1], p[2]);
         fill.userData.raLive = 1;
         world.group.add(fill);
+        addBox(world, mats.emissiveGold, p[0] - 0.1, p[1] - 0.06, p[2] - 0.1, p[0] + 0.1, p[1] + 0.06, p[2] + 0.1, { solid: false });
       });
     });
 
@@ -616,6 +656,247 @@ window.RA = window.RA || {};
       [9, 0.05, 2.4], [13.35, 0.05, 2.2], [13.35, 0.05, 0],
       [1.6, 3.02, 1.55], [0, 3.05, 1.05],
     ].forEach((p) => wp(world, p[0], p[1], p[2]));
+
+    return world;
+  }
+
+  function ensureMireMats() {
+    if (RA.mireMats && RA.mireMats.peat && RA.mireMats.leafDark) return RA.mireMats;
+    const tex = RA.mireTex ? RA.mireTex(8) : null;
+    RA.mireMats = {
+      leaf: new THREE.MeshLambertMaterial({ color: 0x2f7a42 }),
+      leafDark: new THREE.MeshLambertMaterial({ color: 0x1d4c2c }),
+      reed: new THREE.MeshLambertMaterial({ color: 0x4e7a45 }),
+      peat: new THREE.MeshLambertMaterial({ map: tex && tex.peat, color: 0xffffff }),
+      bog: new THREE.MeshLambertMaterial({ map: tex && tex.bog, color: 0xffffff }),
+    };
+    if (RA.installShadowSoft) {
+      RA.installShadowSoft(RA.mireMats.leaf);
+      RA.installShadowSoft(RA.mireMats.leafDark);
+      RA.installShadowSoft(RA.mireMats.reed);
+      RA.installShadowSoft(RA.mireMats.peat);
+      RA.installShadowSoft(RA.mireMats.bog);
+    }
+    return RA.mireMats;
+  }
+  RA.ensureMireMats = ensureMireMats;
+
+  function mireDress(world, mesh) {
+    mesh.castShadow = true;
+    mesh.receiveShadow = true;
+    mesh.matrixAutoUpdate = false;
+    mesh.updateMatrix();
+    world.group.add(mesh);
+    return mesh;
+  }
+
+  function placeMireTree(world, mats, x, y, z, h, yaw) {
+    const pack = ensureMireMats();
+    h = h || 4.4;
+    yaw = yaw || 0;
+    const leaf = pack.leaf;
+    const leafDark = pack.leafDark;
+    const trunkH = h * 0.58;
+    const nodes = [];
+    const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.13, 0.32, trunkH, 6), mats.woodDark);
+    trunk.position.set(x, y + trunkH * 0.5, z);
+    nodes.push(mireDress(world, trunk));
+    world.solids.push({
+      min: new THREE.Vector3(x - 0.32, y, z - 0.32),
+      max: new THREE.Vector3(x + 0.32, y + trunkH, z + 0.32),
+    });
+    for (let i = 0; i < 3; i++) {
+      const a = yaw + i * 2.09;
+      const root = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.1, 0.16), mats.woodDark);
+      root.position.set(x + Math.cos(a) * 0.34, y + 0.08, z + Math.sin(a) * 0.34);
+      root.rotation.y = -a;
+      root.rotation.z = Math.cos(a) * 0.55;
+      root.rotation.x = Math.sin(a) * 0.35;
+      nodes.push(mireDress(world, root));
+    }
+    const arms = [
+      [0.55, 0.15, -0.95],
+      [-0.62, 0.4, 0.85],
+      [0.1, -0.7, -0.7],
+    ];
+    for (let i = 0; i < arms.length; i++) {
+      const arm = arms[i];
+      const branch = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.08, 1.05, 5), mats.wood);
+      branch.position.set(x + arm[0] * 0.45, y + trunkH * 0.82, z + arm[1] * 0.45);
+      branch.rotation.z = arm[2];
+      branch.rotation.y = yaw + i;
+      nodes.push(mireDress(world, branch));
+      const clump = new THREE.Mesh(
+        new THREE.SphereGeometry(0.72 + (i % 2) * 0.18, 6, 5),
+        i === 1 ? leafDark : leaf
+      );
+      clump.position.set(x + arm[0], y + h * (0.72 + i * 0.06), z + arm[1]);
+      nodes.push(mireDress(world, clump));
+    }
+    const crown = new THREE.Mesh(new THREE.SphereGeometry(0.95, 7, 5), leaf);
+    crown.position.set(x, y + h * 0.86, z);
+    nodes.push(mireDress(world, crown));
+    const tip = new THREE.Mesh(new THREE.SphereGeometry(0.48, 5, 4), leafDark);
+    tip.position.set(x + 0.15, y + h * 1.02, z - 0.1);
+    nodes.push(mireDress(world, tip));
+    return nodes;
+  }
+
+  function buildMire(mats) {
+    const world = newWorld("mire", {
+      fog: 0x1a2c26,
+      density: 0.011,
+      hemiSky: 0xc5d6c0,
+      hemiGround: 0x1a2e22,
+      dir: 0xfff0d0,
+      dirPos: [14, 18, 8],
+      killY: -14,
+    });
+    world.hazard = "bog";
+    addSky(world, "mire");
+
+    ensureMireMats();
+    const water = addBox(world, RA.mireMats.bog, -48, -8, -40, 48, 0.32, 40, { solid: false, tile: 8 });
+    if (water) {
+      water.userData.raNoCast = 1;
+      water.receiveShadow = true;
+      water.castShadow = false;
+    }
+    world.lava.push({
+      min: new THREE.Vector3(-48, -12, -40),
+      max: new THREE.Vector3(48, 0.55, 40),
+      kind: "bog",
+    });
+
+    const peat = RA.mireMats.peat;
+    function mud(x0, z0, x1, z1) {
+      addBox(world, peat, x0, 0.55, z0, x1, 1, z1, { tile: 2.2 });
+    }
+    function duckboards(x0, z0, x1, z1) {
+      const alongX = Math.abs(x1 - x0) >= Math.abs(z1 - z0);
+      if (alongX) {
+        const zMid = (z0 + z1) * 0.5;
+        addBox(world, peat, x0, 0.4, zMid - 0.7, x1, 0.82, zMid + 0.7, { tile: 2.2 });
+        addBox(world, mats.wood, x0, 0.82, zMid - 0.7, x1, 1, zMid + 0.7, { tile: 1.4 });
+        addBox(world, peat, x0, 0.55, z0 - 0.9, x1, 1, zMid - 0.7, { tile: 2.2 });
+        addBox(world, peat, x0, 0.55, zMid + 0.7, x1, 1, z1 + 0.9, { tile: 2.2 });
+      } else {
+        const xMid = (x0 + x1) * 0.5;
+        addBox(world, peat, xMid - 0.7, 0.4, z0, xMid + 0.7, 0.82, z1, { tile: 2.2 });
+        addBox(world, mats.wood, xMid - 0.7, 0.82, z0, xMid + 0.7, 1, z1, { tile: 1.4 });
+        addBox(world, peat, x0 - 0.9, 0.55, z0, xMid - 0.7, 1, z1, { tile: 2.2 });
+        addBox(world, peat, xMid + 0.7, 0.55, z0, x1 + 0.9, 1, z1, { tile: 2.2 });
+      }
+    }
+    mud(-8, -7, 8, 7);
+    mud(-7, 26, 7, 36);
+    mud(-7, -36, 7, -26);
+    mud(22, -9, 36, 9);
+    mud(-36, -9, -22, 9);
+    duckboards(-1.6, 7, 1.6, 26);
+    duckboards(-1.6, -26, 1.6, -7);
+    duckboards(8, -1.6, 22, 1.6);
+    duckboards(-22, -1.6, -8, 1.6);
+
+    const leaf = RA.mireMats.leaf;
+    const leafDark = RA.mireMats.leafDark;
+    const reed = RA.mireMats.reed;
+    function dress(mesh) {
+      mesh.castShadow = true;
+      mesh.receiveShadow = true;
+      mesh.matrixAutoUpdate = false;
+      mesh.updateMatrix();
+      world.group.add(mesh);
+    }
+    function tree(x, z, h) {
+      const yaw = ((Math.abs(x * 3.1 + z * 1.7) * 10) % 6) * 0.55;
+      placeMireTree(world, mats, x, 1, z, h || 4.4, yaw);
+    }
+    [[-6, 4.6], [6, 4.6], [-6, -4.6], [6, -4.6], [-3.2, 5.4], [3.2, -5.4]].forEach(function (p) {
+      tree(p[0], p[1], 4.2 + (Math.abs(p[0] + p[1]) % 3) * 0.35);
+    });
+    [[-5.4, 28.4], [5.4, 28.4], [-5.4, 33.6], [5.4, 33.6]].forEach(function (p) { tree(p[0], p[1], 5); });
+    [[-5.4, -28.4], [5.4, -28.4], [-5.4, -33.6], [5.4, -33.6]].forEach(function (p) { tree(p[0], p[1], 4.6); });
+    [[26, 6.2], [33, 6.2], [26, -6.2], [33, -6.2]].forEach(function (p) { tree(p[0], p[1], 4.8); });
+    [[-26, 6.2], [-33, 6.2], [-26, -6.2], [-33, -6.2]].forEach(function (p) { tree(p[0], p[1], 5.1); });
+
+    addBox(world, mats.wood, -3.2, 1, 2.1, -0.8, 1.38, 3.3);
+    addBox(world, mats.wood, 0.9, 1, -3.2, 3.4, 1.32, -2.15);
+    addBox(world, reed, 9.2, 0.35, 2.4, 9.55, 2.1, 2.7, { solid: false });
+    addBox(world, reed, -9.5, 0.35, -2.6, -9.2, 1.9, -2.3, { solid: false });
+    addBox(world, reed, 2.3, 0.35, 18, 2.6, 2.3, 18.35, { solid: false });
+    addBox(world, reed, -2.6, 0.35, -18.4, -2.3, 2.05, -18.05, { solid: false });
+
+    function nash(i, j) {
+      const n = Math.sin(i * 127.1 + j * 311.7) * 43758.5453;
+      return n - Math.floor(n);
+    }
+    function offPath(x, z) {
+      if (Math.abs(x) < 1.7 && z > -34 && z < 34) return false;
+      if (Math.abs(z) < 1.7 && x > -34 && x < 34) return false;
+      return true;
+    }
+    function tuft(x, z, h) {
+      addBox(world, reed, x, 1, z, x + 0.06, 1 + h, z + 0.06, { solid: false });
+      addBox(world, leaf, x - 0.07, 1, z + 0.03, x - 0.01, 1 + h * 0.7, z + 0.1, { solid: false });
+    }
+    [[-8, -7, 8, 7], [-7, 26, 7, 36], [-7, -36, 7, -26], [22, -9, 36, 9], [-36, -9, -22, 9]].forEach(function (b) {
+      for (let x = b[0] + 1.1; x < b[2] - 0.6; x += 2.2) {
+        for (let z = b[1] + 1.1; z < b[3] - 0.6; z += 2.2) {
+          const px = x + (nash(x, z) - 0.5) * 0.7;
+          const pz = z + (nash(z, x) - 0.5) * 0.7;
+          if (!offPath(px, pz)) continue;
+          if (nash(x + 4, z - 2) > 0.38) tuft(px, pz, 0.35 + nash(x, z + 3) * 0.6);
+        }
+      }
+    });
+    [[4.4, 2.5], [-4.7, -2.2], [3.2, -3.4], [-2.2, 3.1], [30.5, 6.6], [-31.2, 6.4], [5.4, 33.2], [-5.4, -33.2]].forEach(function (p) {
+      addBox(world, peat, p[0] - 0.7, 1, p[1] - 0.55, p[0] + 0.75, 1.26, p[1] + 0.55, { tile: 1.4 });
+    });
+    [[11, 6.5], [15, -6], [-13, 9], [-17, -7], [5, 18], [-6, -20], [24, 12], [-28, 12], [9, -16], [-11, 22], [32, -12], [-34, 6]].forEach(function (p, i) {
+      const pad = new THREE.Mesh(new THREE.CylinderGeometry(0.45 + (i % 3) * 0.12, 0.4, 0.05, 8), i % 2 ? leafDark : leaf);
+      pad.position.set(p[0], 0.4, p[1]);
+      dress(pad);
+    });
+    [[10.4, 4.2], [-11.2, -4.4], [3.4, 20], [-3.6, -19], [20, 6], [-21, -5]].forEach(function (p) {
+      addBox(world, reed, p[0], 0.35, p[1], p[0] + 0.08, 2.15, p[1] + 0.08, { solid: false });
+      addBox(world, reed, p[0] + 0.16, 0.35, p[1] + 0.1, p[0] + 0.22, 1.85, p[1] + 0.18, { solid: false });
+      addBox(world, leafDark, p[0] - 0.02, 1.9, p[1] - 0.02, p[0] + 0.1, 2.05, p[1] + 0.1, { solid: false });
+    });
+
+    spawn(world, 6, 1, 3, Math.PI);
+    spawn(world, -6, 1, -3, 0);
+    spawn(world, 6, 1, -3, Math.PI);
+    spawn(world, -6, 1, 3, 0);
+    spawn(world, 30, 1, 4, -1.57);
+    spawn(world, -30, 1, -4, 1.57);
+    spawn(world, 0, 1,0, 32, Math.PI);
+    spawn(world, 0, 1.0, -32, 0);
+
+    pickup(world, "mega", 0, 1.4, 0);
+    pickup(world, "rail", 0, 1.4, 31);
+    pickup(world, "rocket", 0, 1.4, -31);
+    pickup(world, "shock", 31, 1.4, 0);
+    pickup(world, "shard", -31, 1.4, 0);
+    pickup(world, "armor", 26, 1.4, 5);
+    pickup(world, "health", -26, 1.4, -5);
+    pickup(world, "nova", 0, 1.4, 4.5);
+    pickup(world, "ammo", 6.5, 1.4, 0);
+    pickup(world, "ammo", -6.5, 1.4, 0);
+    pickup(world, "vial", 4, 1.4, -3);
+    pickup(world, "vial", -4, 1.4, 3);
+
+    [
+      [0, 1, 0], [0, 1, 4], [0, 1, -4], [5, 1, 0], [-5, 1, 0],
+      [0, 1, 8], [0, 1, 16], [0, 1, 24], [0, 1, 30],
+      [4, 1, 30], [-4, 1, 30], [0, 1, 33],
+      [0, 1, -8], [0, 1, -16], [0, 1, -24], [0, 1, -30],
+      [4, 1, -30], [-4, 1, -30], [0, 1, -33],
+      [12, 1, 0], [18, 1, 0], [26, 1, 0], [32, 1, 0],
+      [28, 1, 5], [28, 1, -5],
+      [-12, 1, 0], [-18, 1, 0], [-26, 1, 0], [-32, 1, 0],
+      [-28, 1, 5], [-28, 1, -5],
+    ].forEach(function (p) { wp(world, p[0], p[1], p[2]); });
 
     return world;
   }
@@ -2597,7 +2878,7 @@ window.RA = window.RA || {};
       ]);
     });
     const props = [];
-    (raw.props || []).slice(0, 24).forEach(function (p) {
+    (raw.props || []).slice(0, 64).forEach(function (p) {
       if (!p || !FORGE_PROP[p.kind]) return;
       props.push({
         kind: p.kind,
@@ -2616,12 +2897,21 @@ window.RA = window.RA || {};
         forgeClamp(forgeNum(p[2], 0), -64, 64),
       ]);
     });
+    const fileName = String(raw.file || "");
+    const file = /^[A-Za-z0-9][A-Za-z0-9._-]{0,80}\.json$/.test(fileName) ? fileName : "";
+    const originRaw = String(raw.origin || "");
+    const origin = /^forge-[a-z0-9-]{4,48}$/.test(originRaw) ? originRaw : "";
+    const folderRaw = String(raw.folder || "");
+    const folder = folderRaw === "documents" ? folderRaw : "";
     return {
       version: 1,
       id: id,
       title: title,
       blurb: blurb,
       theme: theme,
+      file: file,
+      origin: origin,
+      folder: folder,
       killY: forgeClamp(forgeNum(raw.killY, -16), -40, -4),
       autoPaths: raw.autoPaths === false ? false : true,
       boxes: boxes,
@@ -2798,6 +3088,12 @@ window.RA = window.RA || {};
     if (name === "cyan") return mats.emissiveCyan;
     if (name === "orange") return mats.emissiveOrange;
     if (name === "gold") return mats.emissiveGold;
+    if (name === "peat" || name === "bog" || name === "leaf" || name === "reed") {
+      const pack = ensureMireMats();
+      if (name === "leaf") return pack.leaf;
+      if (name === "reed") return pack.reed;
+      return pack[name] || mats.concrete;
+    }
     return mats[name] || mats.concrete;
   }
 
@@ -2868,6 +3164,15 @@ window.RA = window.RA || {};
       box = axisAABB(x, z, ax, -17.4, 0.5, -7.2, 7.2);
       return [box.x0, y, box.z0, box.x1, y + 3.6, box.z1];
     }
+    if (kind === "tree") return [x - 1.6, y, z - 1.6, x + 1.6, y + 6.2, z + 1.6];
+    if (kind === "boards") {
+      box = axisAABB(x, z, ax, -2.1, 2.1, -1.1, 1.1);
+      return [box.x0, y, box.z0, box.x1, y + 0.45, box.z1];
+    }
+    if (kind === "hummock") return [x - 0.8, y, z - 0.65, x + 0.85, y + 0.4, z + 0.65];
+    if (kind === "lily") return [x - 0.7, y, z - 0.7, x + 0.7, y + 0.12, z + 0.7];
+    if (kind === "reed") return [x - 0.3, y, z - 0.3, x + 0.35, y + 2.2, z + 0.35];
+    if (kind === "tuft") return [x - 0.2, y, z - 0.2, x + 0.2, y + 1.1, z + 0.2];
     return [x - 0.5, y, z - 0.5, x + 0.5, y + 1, z + 0.5];
   };
 
@@ -3132,6 +3437,51 @@ window.RA = window.RA || {};
     if (button) tagProp(button, index);
   }
 
+  function tagNodes(nodes, index) {
+    for (let i = 0; i < nodes.length; i++) if (nodes[i]) tagProp(nodes[i], index);
+  }
+
+  function placeMireReed(world, x, y, z) {
+    const reed = ensureMireMats().reed;
+    const head = ensureMireMats().leafDark;
+    const nodes = [];
+    nodes.push(addBox(world, reed, x, y, z, x + 0.08, y + 1.8, z + 0.08, { solid: false }));
+    nodes.push(addBox(world, reed, x + 0.16, y, z + 0.1, x + 0.22, y + 1.5, z + 0.18, { solid: false }));
+    nodes.push(addBox(world, head, x - 0.02, y + 1.55, z - 0.02, x + 0.1, y + 1.72, z + 0.1, { solid: false }));
+    return nodes;
+  }
+
+  function placeMireTuft(world, x, y, z) {
+    const pack = ensureMireMats();
+    return [
+      addBox(world, pack.reed, x, y, z, x + 0.06, y + 0.7, z + 0.06, { solid: false }),
+      addBox(world, pack.leaf, x - 0.07, y, z + 0.03, x - 0.01, y + 0.5, z + 0.1, { solid: false }),
+    ];
+  }
+
+  function placeMireLily(world, x, y, z) {
+    const pad = new THREE.Mesh(new THREE.CylinderGeometry(0.55, 0.5, 0.05, 8), ensureMireMats().leaf);
+    pad.position.set(x, y + 0.04, z);
+    return [mireDress(world, pad)];
+  }
+
+  function placeMireHummock(world, x, y, z) {
+    const mesh = addBox(world, ensureMireMats().peat, x - 0.7, y, z - 0.55, x + 0.75, y + 0.26, z + 0.55, { tile: 1.4 });
+    return [mesh];
+  }
+
+  function placeMireBoards(world, mats, p) {
+    const ax = RA.forgeAimAxes(p.aim);
+    const nodes = [];
+    const pack = ensureMireMats();
+    const y = p.y;
+    const bed = axisAABB(p.x, p.z, ax, -2, 2, -1.05, 1.05);
+    const plank = axisAABB(p.x, p.z, ax, -2, 2, -0.55, 0.55);
+    nodes.push(addBox(world, pack.peat, bed.x0, y, bed.z0, bed.x1, y + 0.16, bed.z1, { tile: 1.6 }));
+    nodes.push(addBox(world, mats.wood, plank.x0, y + 0.16, plank.z0, plank.x1, y + 0.34, plank.z1, { tile: 1.2 }));
+    return nodes;
+  }
+
   function placeForgeProp(world, mats, p, index) {
     if (!p) return;
     if (p.kind === "crate") placeCrate(world, mats, p, index);
@@ -3140,6 +3490,12 @@ window.RA = window.RA || {};
     else if (p.kind === "hoist") placeHoist(world, mats, p, index);
     else if (p.kind === "core") placeCore(world, mats, p, index);
     else if (p.kind === "field") placeField(world, mats, p, index);
+    else if (p.kind === "tree") tagNodes(placeMireTree(world, mats, p.x, p.y, p.z, 4.6, (p.aim === "e" ? 1.2 : p.aim === "s" ? 2.4 : p.aim === "w" ? 3.6 : 0.4)), index);
+    else if (p.kind === "reed") tagNodes(placeMireReed(world, p.x, p.y, p.z), index);
+    else if (p.kind === "lily") tagNodes(placeMireLily(world, p.x, p.y, p.z), index);
+    else if (p.kind === "tuft") tagNodes(placeMireTuft(world, p.x, p.y, p.z), index);
+    else if (p.kind === "hummock") tagNodes(placeMireHummock(world, p.x, p.y, p.z), index);
+    else if (p.kind === "boards") tagNodes(placeMireBoards(world, mats, p), index);
   }
 
   function buildCustom(def, mats, opts) {
@@ -3167,6 +3523,27 @@ window.RA = window.RA || {};
     function grow(x, z) { span = Math.max(span, Math.abs(x), Math.abs(z)); }
 
     (def.boxes || []).forEach(function (b, i) {
+      if (b.mat === "bog") {
+        const x0 = Math.min(b.x0, b.x1);
+        const x1 = Math.max(b.x0, b.x1);
+        const y0 = Math.min(b.y0, b.y1);
+        const y1 = Math.max(b.y0, b.y1);
+        const z0 = Math.min(b.z0, b.z1);
+        const z1 = Math.max(b.z0, b.z1);
+        const mesh = addBox(world, forgeMat(mats, "bog"), x0, y0, z0, x1, y1, z1, { solid: false, tile: 2.2 });
+        if (mesh) {
+          mesh.userData.raNoCast = 1;
+          forgeTag(mesh, "box", i);
+        }
+        world.lava.push({
+          min: new THREE.Vector3(x0, y0 - 0.2, z0),
+          max: new THREE.Vector3(x1, y1 + 0.55, z1),
+          kind: "bog",
+        });
+        grow(x0, z0);
+        grow(x1, z1);
+        return;
+      }
       const mat = forgeMat(mats, b.mat);
       const parts = forgeSplitBox(b, def.doors || []);
       const dress = !!RA.FORGE_DRESS[b.mat];
@@ -3694,7 +4071,7 @@ window.RA = window.RA || {};
 
   RA.buildMap = function (id, mats) {
     const custom = RA.customMaps && RA.customMaps[id];
-    const world = custom ? buildCustom(custom, mats) : id === "aether" ? buildAether(mats) : id === "warehouse" ? buildWarehouse(mats) : id === "carrier" ? buildCarrier(mats) : buildFoundry(mats);
+    const world = custom ? buildCustom(custom, mats) : id === "aether" ? buildAether(mats) : id === "aether-night" ? buildAether(mats, true) : id === "warehouse" ? buildWarehouse(mats) : id === "carrier" ? buildCarrier(mats) : id === "mire" ? buildMire(mats) : buildFoundry(mats);
     const swept = [];
     if (world.movers) {
       for (let i = 0; i < world.movers.length; i++) {
@@ -3711,6 +4088,11 @@ window.RA = window.RA || {};
       if (!mat || mat.transparent || mat.isShaderMaterial || mat.isMeshBasicMaterial) {
         obj.castShadow = false;
         obj.receiveShadow = false;
+        return;
+      }
+      if (obj.userData && obj.userData.raNoCast) {
+        obj.castShadow = false;
+        obj.receiveShadow = true;
         return;
       }
       if (!obj.geometry.boundingBox) obj.geometry.computeBoundingBox();

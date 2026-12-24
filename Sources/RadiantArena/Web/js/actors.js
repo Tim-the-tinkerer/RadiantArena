@@ -190,10 +190,14 @@ window.RA = window.RA || {};
     }
 
     a.inLava = false;
+    a.lavaKind = "";
     for (let i = 0; i < world.lava.length; i++) {
       const l = world.lava[i];
       RA.actorBox(a, bmin, bmax);
-      if (overlaps(bmin, bmax, l)) a.inLava = true;
+      if (overlaps(bmin, bmax, l)) {
+        a.inLava = true;
+        if (l.kind) a.lavaKind = l.kind;
+      }
     }
 
     if (a.pos.y < world.killY) a.fell = true;
