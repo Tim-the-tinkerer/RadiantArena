@@ -1,10 +1,10 @@
 # Radiant Arena Help
 
-**Version 1.3.19**
+**Version 1.3.21**
 
 A fast arena deathmatch shooter. Six maps, bots, nine guns. Original work. Not affiliated with Epic Games.
 
-The sun casts a soft shadow from the arena and from each fighter. Corners are darker, and a hanging lamp leaves a bright pool. On Aether, clouds drift across the sky, their shadows cross the courts, and dust rides the wind. The upper bridge stays bright. The towers are lit inside, on the stairs and on each landing.
+The sun casts a soft shadow from the arena and from each fighter. A fighter's shadow comes from the torso and the legs. Corners are darker, and a hanging lamp leaves a bright pool. On Aether, clouds drift across the sky, their shadows cross the courts, and dust rides the wind. The upper bridge stays bright. The towers are lit inside, on the stairs and on each landing.
 
 Open this from the project, or use **Help → Controls** in the app.
 
@@ -120,7 +120,7 @@ The top of a new floor is the working level. Walls and blocks sit on that level.
 
 The key on the left names every item, in the same color as the piece. A placed item wears that name. A gold pad launches you; leave a path around it. Lava does not cut a hole. Paint the floor as separate slabs, leave a gap, drop the level, and paint the pool in the gap.
 
-**Bot paths** marks the floors the bots can walk. Leave it on. Blue flag, then red flag, both on a floor. Place a spawn. A map with one flag keeps that flag, and the forge fills in the other. The forge checks the routes. It names a spawn with nothing under it, a missing spawn, a flag or an item the spawns cannot reach, and a floor the paths never join. The two flags need a route between them, including a stair or a jump pad. **PLAY THIS MAP** starts the match once those are fixed. **SAVE** writes the map into **Documents / Radiant Arena Maps**, and then it appears in the map menu. Until then it stays in the forge. **PLAY THIS MAP** still starts a match. **ADD MAP** on the lobby loads one or more forge files, and so does **LOAD A COPY**. Every map file stays in the list, including two exports that share a map id. A newer file asks **Replace** or **Keep Both**. Replace plays that file in that slot. Keep Both adds another. **MAPS FOLDER** opens **Documents / Radiant Arena Maps**. Drop a forge file there and it shows up in the map menu. Maps saved by an earlier version are copied once from Application Support into that folder. A file already there is left as it is. **SAVE A COPY** writes a file you can keep. **LOOK** picks the sky and the music: Foundry, Aether, Warehouse, or Carrier.
+**Bot paths** marks the floors the bots can walk. Leave it on. Blue flag, then red flag, both on a floor. Place a spawn. A map with one flag keeps that flag, and the forge fills in the other. The forge checks the routes. It names a spawn with nothing under it, a missing spawn, a flag or an item the spawns cannot reach, and a floor the paths never join. The two flags need a route between them, including a stair or a jump pad. **PLAY THIS MAP** starts the match once those are fixed. **SAVE** writes the map into **Documents / Radiant Arena Maps**, and then it appears in the map menu. Until then it stays in the forge. An edit writes only that map. Deleting a saved map moves the file to the Trash. Every file in the folder shows in the map menu. **PLAY THIS MAP** still starts a match. **ADD MAP** on the lobby loads one or more forge files, and so does **LOAD A COPY**. Every map file stays in the list, including two exports that share a map id. A newer file asks **Replace** or **Keep Both**. Replace plays that file in that slot. Keep Both adds another. **MAPS FOLDER** opens **Documents / Radiant Arena Maps**. Drop a forge file there and it shows up in the map menu. Maps saved by an earlier version are copied once from Application Support into that folder. A file already there is left as it is. **SAVE A COPY** writes a file you can keep. **LOOK** picks the sky and the music: Foundry, Aether, Warehouse, or Carrier.
 
 ## Audio
 

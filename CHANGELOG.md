@@ -5,6 +5,22 @@ All notable changes to **Radiant Arena** are documented here.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project aims to follow [Semantic Versioning](https://semver.org/).
 
+## [1.3.21] - 2026-12-24
+
+### Changed
+
+- A fighter is drawn in fewer pieces. The shadow comes from the torso and the legs, so a busy match stays smoother
+
+## [1.3.20] - 2026-12-24
+
+### Fixed
+
+- The north spawn on Mire stands on the boardwalk, not on the Mega
+- An edit in Map Forge writes only the map you changed. A file you have not edited stays as you left it
+- Every forge file in Documents/Radiant Arena Maps shows in the map menu
+- Deleting a saved map moves that file to the Trash
+- A map file with an unusual name still loads with the rest
+
 ## [1.3.19] - 2026-12-24
 
 ### Added

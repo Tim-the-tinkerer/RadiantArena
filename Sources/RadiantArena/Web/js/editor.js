@@ -216,26 +216,27 @@ window.RA = window.RA || {};
     try {
       const raw = JSON.parse(localStorage.getItem(KEY) || "null");
       if (!raw || !raw.maps) return [];
-      return raw.maps.map(RA.normalizeForgeMap).filter(Boolean).slice(0, 24);
+      return raw.maps.map(RA.normalizeForgeMap).filter(Boolean);
     } catch (err) {
       return [];
     }
   }
 
-  function persist(writeFiles) {
+  function persist(which) {
     try {
       localStorage.setItem(KEY, JSON.stringify({ maps: lib }));
     } catch (err) {
       setStatus("This Mac could not store the map. Use SAVE A COPY.");
     }
-    if (writeFiles !== false) {
-      const files = [];
-      lib.forEach(function (m) {
-        if (!m.file || !m.folder) return;
-        files.push({ name: m.file, folder: m.folder, json: JSON.stringify(m, null, 2) });
-      });
-      if (files.length) nativePost({ type: "writeMaps", files: files });
-    }
+    // Only the map that just changed is written. A dropped file stays as the
+    // player left it until that map itself is edited.
+    const list = which === false ? [] : Array.isArray(which) ? which : (which && which.file ? [which] : []);
+    const files = [];
+    list.forEach(function (m) {
+      if (!m || !m.file || !m.folder) return;
+      files.push({ name: m.file, folder: m.folder, json: JSON.stringify(m, null, 2) });
+    });
+    if (files.length) nativePost({ type: "writeMaps", files: files });
     lib.forEach(RA.registerCustom);
     if (host) host.refreshMaps();
     renderLib();
@@ -911,7 +912,7 @@ window.RA = window.RA || {};
     updateSelectBox();
     updateCounts();
     applyCutaway();
-    if (JSON.stringify(doc.flags || []) !== flagsBefore) persist();
+    if (JSON.stringify(doc.flags || []) !== flagsBefore) persist(doc);
   }
 
   function mutate(fn) {
@@ -919,7 +920,7 @@ window.RA = window.RA || {};
     if (undo.length > 50) undo.shift();
     redo = [];
     fn();
-    persist();
+    persist(doc);
     rebuild();
   }
 
@@ -930,7 +931,7 @@ window.RA = window.RA || {};
     else lib.push(doc);
     selected = null;
     RA.registerCustom(doc);
-    persist();
+    persist(doc);
     fillForm();
     rebuild();
   }
@@ -1035,10 +1036,6 @@ window.RA = window.RA || {};
   }
 
   function addMap(map) {
-    if (lib.length >= 24) {
-      setStatus("The forge keeps 24 maps. Delete one, then make another.");
-      return;
-    }
     lib.push(map);
     doc = map;
     selected = null;
@@ -1047,7 +1044,7 @@ window.RA = window.RA || {};
     levelY = 0;
     fillForm();
     frameMap();
-    persist();
+    persist(map);
     rebuild();
   }
 
@@ -1079,7 +1076,7 @@ window.RA = window.RA || {};
     redo = [];
     if (!lib.length) {
       doc = null;
-      persist();
+      persist(false);
       if (wasLobby) host.setMap("foundry");
       closeForge();
       return;
@@ -1088,7 +1085,7 @@ window.RA = window.RA || {};
     if (wasLobby) host.setMap(doc.id);
     fillForm();
     frameMap();
-    persist();
+    persist(false);
     rebuild();
   }
 
@@ -1133,7 +1130,7 @@ window.RA = window.RA || {};
         doc.id = nextId;
       }
     }
-    persist();
+    persist(doc);
     setStatus("Saved " + doc.title + " in Documents.");
   }
 
@@ -1288,7 +1285,7 @@ window.RA = window.RA || {};
     const file = String(name || "this file").split(/[/\\]/).pop();
     const slot = prior.title + (prior.file ? " (" + prior.file + ")" : "");
     body.textContent = slot + " is already in the list. " + file + " uses that same map id. Replace plays this file in that slot. Keep both lists them as two maps.";
-    if (both) both.disabled = lib.length >= 24;
+    if (both) both.disabled = false;
     choosing = true;
     choiceDone = done;
     root.classList.remove("hidden");
@@ -1350,7 +1347,6 @@ window.RA = window.RA || {};
       return true;
     });
     incoming.forEach(function (map) {
-      if (lib.length >= 24) return;
       map.id = takeFileId(map.file, map.folder);
       map.title = distinctTitle(map, map.file);
       lib.push(map);
@@ -1376,7 +1372,6 @@ window.RA = window.RA || {};
   }
 
   function applyKeepBoth(map, name) {
-    if (lib.length >= 24) return null;
     map.origin = mapOrigin(map);
     map.file = uniqueFile(name);
     map.folder = "documents";
@@ -1388,7 +1383,6 @@ window.RA = window.RA || {};
   }
 
   function placeNew(map, name) {
-    if (lib.length >= 24) return null;
     map.origin = mapOrigin(map);
     map.file = uniqueFile(name);
     map.folder = "documents";
@@ -1409,13 +1403,14 @@ window.RA = window.RA || {};
     let skipped = 0;
     let index = 0;
     let play = null;
+    const wrote = [];
 
     function finish() {
       if (!play) {
         setStatus(rejected && !skipped ? "That file is not a forge map." : "Left the map that was already in the list.");
         return;
       }
-      persist();
+      persist(wrote);
       if (focus === "menu" && host) host.setMap(play.id);
       if (focus === "forge" || open) {
         doc = play;
@@ -1440,7 +1435,7 @@ window.RA = window.RA || {};
       const prior = findPrior(map, item.name);
       if (!prior) {
         const placed = placeNew(map, item.name);
-        if (placed) play = placed;
+        if (placed) { play = placed; wrote.push(placed); }
         else rejected++;
         step();
         return;
@@ -1449,9 +1444,10 @@ window.RA = window.RA || {};
         if (kind === "replace") {
           applyReplace(prior, map);
           play = prior;
+          wrote.push(prior);
         } else if (kind === "both") {
           const kept = applyKeepBoth(map, item.name);
-          if (kept) play = kept;
+          if (kept) { play = kept; wrote.push(kept); }
           else skipped++;
         } else skipped++;
         step();
@@ -2653,7 +2649,7 @@ window.RA = window.RA || {};
       doc.title = cleanTitle(nameInput.value);
       nameInput.value = doc.title;
       RA.registerCustom(doc);
-      persist();
+      persist(doc);
     });
     right.appendChild(nameInput);
     right.appendChild(el("div", "forge-k", "NOTE"));
@@ -2665,7 +2661,7 @@ window.RA = window.RA || {};
       doc.blurb = String(noteInput.value || "").replace(/\s+/g, " ").trim().slice(0, 140) || "A map built in the forge.";
       noteInput.value = doc.blurb;
       RA.registerCustom(doc);
-      persist();
+      persist(doc);
     });
     right.appendChild(noteInput);
 
@@ -2830,7 +2826,7 @@ window.RA = window.RA || {};
     if (!lib.length) {
       doc = template();
       lib.push(doc);
-      persist();
+      persist(false);
     }
     if (!doc || !lib.some(function (m) { return m.id === doc.id; })) doc = lib[0];
     open = true;
@@ -2854,7 +2850,7 @@ window.RA = window.RA || {};
     gesture = null;
     shell.classList.add("hidden");
     showHelpers(false);
-    persist();
+    persist(doc);
     host.leave();
   }
 
@@ -2877,7 +2873,7 @@ window.RA = window.RA || {};
     gesture = null;
     shell.classList.add("hidden");
     showHelpers(false);
-    persist();
+    persist(doc);
     host.play(doc.id);
   }
 

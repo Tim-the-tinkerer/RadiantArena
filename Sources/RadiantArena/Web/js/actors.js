@@ -247,6 +247,68 @@ window.RA = window.RA || {};
     if (!SHARED[key]) SHARED[key] = new THREE.MeshPhongMaterial({ color: hex, shininess: 6, specular: 0x161410, flatShading: true });
     return SHARED[key];
   }
+
+  // Pieces that share a material and a joint become one mesh. Vertices stay
+  // unshared, so a faceted box stays faceted.
+  function weldGeometries(parts) {
+    const positions = [];
+    const normals = [];
+    for (let p = 0; p < parts.length; p++) {
+      const src = parts[p];
+      const geo = src.index ? src.toNonIndexed() : src;
+      const pos = geo.getAttribute("position");
+      const nrm = geo.getAttribute("normal");
+      for (let i = 0; i < pos.count; i++) {
+        positions.push(pos.getX(i), pos.getY(i), pos.getZ(i));
+        if (nrm) normals.push(nrm.getX(i), nrm.getY(i), nrm.getZ(i));
+      }
+      if (geo !== src) geo.dispose();
+    }
+    const out = new THREE.BufferGeometry();
+    out.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
+    if (normals.length === positions.length) out.setAttribute("normal", new THREE.Float32BufferAttribute(normals, 3));
+    return out;
+  }
+
+  function weldRigid(parent) {
+    const meshes = [];
+    for (let i = 0; i < parent.children.length; i++) {
+      if (parent.children[i].isMesh) meshes.push(parent.children[i]);
+    }
+    if (meshes.length < 2) return;
+    const buckets = {};
+    let shared = false;
+    for (let i = 0; i < meshes.length; i++) {
+      const id = meshes[i].material.uuid;
+      if (buckets[id]) shared = true;
+      else buckets[id] = { mat: meshes[i].material, parts: [] };
+    }
+    if (!shared) return;
+    for (let i = 0; i < meshes.length; i++) {
+      const child = meshes[i];
+      child.updateMatrix();
+      const baked = child.geometry.clone();
+      baked.applyMatrix4(child.matrix);
+      buckets[child.material.uuid].parts.push(baked);
+      parent.remove(child);
+      child.geometry.dispose();
+    }
+    const keys = Object.keys(buckets);
+    for (let k = 0; k < keys.length; k++) {
+      const bucket = buckets[keys[k]];
+      if (!bucket.parts.length) continue;
+      parent.add(new THREE.Mesh(weldGeometries(bucket.parts), bucket.mat));
+      for (let i = 0; i < bucket.parts.length; i++) bucket.parts[i].dispose();
+    }
+  }
+
+  function weldMarine(root) {
+    const groups = [];
+    root.traverse(function (obj) {
+      if (!obj.isMesh) groups.push(obj);
+    });
+    for (let i = 0; i < groups.length; i++) weldRigid(groups[i]);
+  }
   function mixHex(a, b, t) {
     const ch = (u, v) => Math.max(0, Math.min(255, u + (v - u) * t)) | 0;
     return (ch((a >> 16) & 255, (b >> 16) & 255) << 16) |
@@ -635,9 +697,20 @@ window.RA = window.RA || {};
       if (visor) visor.emissiveIntensity = 0.45 + Math.sin(t * 3.2) * 0.18;
     }
 
+    weldMarine(root);
+    // Hands, the head, and the arms are drawn, but they do not cast. The
+    // torso and the legs carry the shadow.
+    function castsBody(obj) {
+      let n = obj.parent;
+      while (n && n !== root) {
+        if (n === head || n === leftArm || n === rightArm) return false;
+        n = n.parent;
+      }
+      return true;
+    }
     root.traverse(function (obj) {
       if (!obj.isMesh) return;
-      obj.castShadow = true;
+      obj.castShadow = castsBody(obj);
       obj.receiveShadow = false;
     });
 

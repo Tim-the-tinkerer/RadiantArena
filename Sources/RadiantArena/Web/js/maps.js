@@ -870,7 +870,7 @@ window.RA = window.RA || {};
     spawn(world, -6, 1, 3, 0);
     spawn(world, 30, 1, 4, -1.57);
     spawn(world, -30, 1, -4, 1.57);
-    spawn(world, 0, 1,0, 32, Math.PI);
+    spawn(world, 0, 1.0, 32, Math.PI);
     spawn(world, 0, 1.0, -32, 0);
 
     pickup(world, "mega", 0, 1.4, 0);

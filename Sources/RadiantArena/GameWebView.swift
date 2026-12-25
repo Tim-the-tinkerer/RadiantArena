@@ -213,14 +213,18 @@ struct GameWebView: NSViewRepresentable {
         }
 
         private func deliverMaps(_ files: [(String, String, Data)], focus: String) {
-            var parts: [String] = []
+            var payload: [[String: String]] = []
             for (name, folder, data) in files where data.count > 0 && data.count < 2_000_000 {
-                let safeName = name.replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: "\"", with: "\\\"")
-                let safeFolder = folder.replacingOccurrences(of: "\"", with: "")
-                parts.append("{\"name\":\"\(safeName)\",\"folder\":\"\(safeFolder)\",\"b64\":\"\(data.base64EncodedString())\"}")
+                payload.append([
+                    "name": name,
+                    "folder": folder,
+                    "b64": data.base64EncodedString(),
+                ])
             }
+            guard let body = try? JSONSerialization.data(withJSONObject: payload),
+                  let json = String(data: body, encoding: .utf8) else { return }
             let whereTo = focus == "menu" ? "menu" : (focus == "boot" ? "boot" : "forge")
-            eval("RA.forge&&RA.forge.install64([\(parts.joined(separator: ","))],\"\(whereTo)\")")
+            eval("RA.forge&&RA.forge.install64(\(json),\"\(whereTo)\")")
         }
 
         // 1.3.18 kept imported maps here. Copy them once into Documents.
@@ -320,7 +324,8 @@ struct GameWebView: NSViewRepresentable {
             let dir = mapsFolder()
             let url = dir.appendingPathComponent(raw)
             guard url.deletingLastPathComponent().standardizedFileURL.path == dir.standardizedFileURL.path else { return }
-            try? FileManager.default.removeItem(at: url)
+            guard FileManager.default.fileExists(atPath: url.path) else { return }
+            try? FileManager.default.trashItem(at: url, resultingItemURL: nil)
         }
 
         private func setCapture(_ on: Bool) {
